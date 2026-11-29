@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { round2 } from "@/lib/billing";
 import type { CartLine, Catalog, ChosenOption, MenuItem, OrderStatus } from "@/lib/types";
 import { Button, Card, Empty, Field, Input, Pill, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
-import { addMyOrder, getIdentity, getMyOrders, setIdentity, setQrPlace, type QrPlace } from "./local";
+import { addMyOrder, getFavorites, getIdentity, getLastOrder, getMyOrders, setIdentity, setLastOrder, setQrPlace, toggleFavorite, subscribeSaved, type QrPlace } from "./local";
 import { NotifyButton } from "@/components/NotifyButton";
+
+const NO_FAVS: string[] = [];
 
 type Mine = { exclusive?: boolean; station: { id: string; name: string } | null; menus: { id: string; name_ar: string; name_en: string; item_ids: string[] }[]; items: MenuItem[] };
 
@@ -22,6 +24,8 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
   const [sent, setSent] = useState<{ code: string | null; orderId: string } | null>(null);
   const [ordersTick, setOrdersTick] = useState(0);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const favs = useSyncExternalStore(subscribeSaved, getFavorites, () => NO_FAVS);
+  const last = useSyncExternalStore(subscribeSaved, getLastOrder, () => null);
 
   // Custom menus: for this place (the QR scanned) and, with a known phone + code, this person and their station.
   const token = place?.token ?? null;
@@ -76,11 +80,52 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
     else add(item, [], "");
   }
 
+  // Order again: the last order's lines that are still on this menu and available.
+  const againLines = (last?.lines ?? []).filter((l) => catalog.items.find((i) => i.id === l.menu_item_id)?.available);
+  function orderAgain() {
+    setCart((c) => {
+      const next = c.slice();
+      for (const l of againLines) {
+        const ex = next.find((x) => x.key === l.key);
+        if (ex) ex.qty = Math.min(50, ex.qty + l.qty);
+        else next.push({ ...l });
+      }
+      return next;
+    });
+    setReviewing(true);
+  }
+  const favItems = favs.map((id) => catalog.items.find((i) => i.id === id)).filter(Boolean) as MenuItem[];
+  const card = (it: MenuItem) => (
+    <ItemCard key={it.id} item={it} onAdd={() => onAddClick(it)} inCart={cart.filter((l) => l.menu_item_id === it.id).reduce((a, l) => a + l.qty, 0)} fav={favs.includes(it.id)} onFav={() => toggleFavorite(it.id)} />
+  );
+
   return (
     <div className="grid gap-6 pb-28">
       {!place ? <p className="text-sm text-muted border-s-4 border-accent ps-3">{t("c.noPlace")}</p> : <CallStaff place={place} />}
 
       <MyOrders key={ordersTick} />
+
+      {againLines.length ? (
+        <Card className="p-4 grid gap-3 border-strong">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-xl font-bold">{t("c.again")}</h2>
+            <Button id="order-again" variant="accent" onClick={orderAgain}>{t("c.againBtn")}</Button>
+          </div>
+          <p className="text-sm text-muted">
+            {againLines.map((l) => {
+              const it = catalog.items.find((i) => i.id === l.menu_item_id)!;
+              return `${l.qty}× ${n(it)}${l.options.length ? ` (${l.options.map((o) => n({ name_ar: o.choice_ar, name_en: o.choice_en })).join("، ")})` : ""}`;
+            }).join(" · ")}
+          </p>
+        </Card>
+      ) : null}
+
+      {favItems.length ? (
+        <section className="grid gap-3">
+          <h2 className="font-display text-2xl font-bold">{t("c.favs")}</h2>
+          <div className="grid gap-3 sm:grid-cols-2">{favItems.map(card)}</div>
+        </section>
+      ) : null}
 
       {cats.length > 1 ? (
         <div className="sticky top-[104px] z-20 -mx-4 px-4 py-2 bg-bg/95 backdrop-blur flex gap-2 overflow-x-auto">
@@ -107,9 +152,7 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
           <section key={m.id} className="grid gap-3">
             <h2 className="font-display text-2xl font-bold flex items-center gap-2">{n(m)} <Pill tone="accent">{t("stn.forYou")}</Pill></h2>
             <div className="grid gap-3 sm:grid-cols-2">
-              {list.map((it) => (
-                <ItemCard key={it.id} item={it} onAdd={() => onAddClick(it)} inCart={cart.filter((l) => l.menu_item_id === it.id).reduce((a, l) => a + l.qty, 0)} />
-              ))}
+              {list.map(card)}
             </div>
           </section>
         );
@@ -121,9 +164,7 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
         <section key={c.id} ref={(el) => { sectionRefs.current[c.id] = el; }} className="grid gap-3 scroll-mt-40">
           <h2 className="font-display text-2xl font-bold">{n(c)}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            {itemsByCat.get(c.id)!.map((it) => (
-              <ItemCard key={it.id} item={it} onAdd={() => onAddClick(it)} inCart={cart.filter((l) => l.menu_item_id === it.id).reduce((a, l) => a + l.qty, 0)} />
-            ))}
+            {itemsByCat.get(c.id)!.map(card)}
           </div>
         </section>
       ))}
@@ -236,7 +277,7 @@ function CallStaff({ place }: { place: QrPlace }) {
   );
 }
 
-function ItemCard({ item, onAdd, inCart }: { item: MenuItem; onAdd: () => void; inCart: number }) {
+function ItemCard({ item, onAdd, inCart, fav, onFav }: { item: MenuItem; onAdd: () => void; inCart: number; fav: boolean; onFav: () => void }) {
   const { t, n, money, lang } = useI18n();
   const desc = lang === "ar" ? item.desc_ar || item.desc_en : item.desc_en || item.desc_ar;
   return (
@@ -249,7 +290,12 @@ function ItemCard({ item, onAdd, inCart }: { item: MenuItem; onAdd: () => void; 
       )}
       <div className="flex-1 min-w-0 grid gap-1 content-between">
         <div className="min-w-0">
-          <div className="font-semibold leading-snug">{n(item)}</div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="font-semibold leading-snug">{n(item)}</div>
+            <button type="button" onClick={onFav} aria-pressed={fav} aria-label={t(fav ? "c.unfav" : "c.fav")} className={cx("shrink-0 -m-1 p-1 text-lg leading-none", fav ? "text-accent" : "text-muted")}>
+              {fav ? "★" : "☆"}
+            </button>
+          </div>
           {desc ? <div className="text-sm text-muted line-clamp-2">{desc}</div> : null}
         </div>
         <div className="flex items-center justify-between gap-2">
@@ -362,6 +408,7 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
         name: name.trim() || res.name || prev.name,
       });
       addMyOrder(res.order_id);
+      setLastOrder(cart);
       onSent(res.customer_code, res.order_id);
     } catch (e) {
       const c = isNetworkError(e) ? "network" : errorCode(e);

@@ -8,8 +8,9 @@ import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { Button, Card, Field, Input, LangSwitch, Logo, Spinner } from "@/components/ui";
 import { cachedUserId, clearLocal, resumeAfterSignIn, startStore, stopStore, useStaff } from "./store";
 import { Shell } from "./Shell";
+import { KitchenScreen } from "./Kitchen";
 
-export function StaffApp() {
+export function StaffApp({ kitchen = false }: { kitchen?: boolean }) {
   const [auth, setAuth] = useState<AuthSession | null | undefined>(undefined);
   const view = useStaff((s) => s.view);
   const loaded = useStaff((s) => s.loaded);
@@ -48,7 +49,7 @@ export function StaffApp() {
   if (!loaded || !view) return <Splash />;
   return (
     <>
-      <Shell />
+      {kitchen ? <KitchenScreen /> : <Shell />}
       {needsAuth && !auth ? <ReLogin pending={pending} /> : null}
     </>
   );

@@ -9,6 +9,7 @@ import { refresh } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
 import { isLowStock } from "../derive";
 import { StockSheet } from "../components/StockSheet";
+import { IngredientsSection } from "./Ingredients";
 
 /**
  * Countable stock (cans, water, snacks). Every accepted order takes its quantity off; at zero the item
@@ -56,6 +57,7 @@ export function InventoryView() {
         </Card>
       )}
       {stocking ? <StockSheet item={stocking} onClose={() => setStocking(null)} /> : null}
+      <IngredientsSection />
     </div>
   );
 }

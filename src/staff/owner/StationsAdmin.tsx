@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n";
 import { rpc, supabase } from "@/lib/supabase";
 import { round2 } from "@/lib/billing";
 import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Select, Toggle, cx } from "@/components/ui";
+import { StationStatement } from "./StationStatement";
 import { Members, Step, gotoTab, useOwnerMenus, type CustomMenu, type Db, type Run, type Station } from "./CustomMenusAdmin";
 
 /** Owner: stations. A private account (like a table) that its people order on, with no room open. */
@@ -133,6 +134,9 @@ function StationCard({ s, menus, menuName, open, onToggle, busy, run, db }: { s:
               <Button size="sm" disabled={busy || !name.trim() || name.trim() === s.name} onClick={() => run(() => rpc("owner_update_station", { p_station: s.id, p_name: name.trim(), p_active: s.active }))}>{t("common.save")}</Button>
             </div>
             <Toggle checked={s.active} onChange={(v) => run(() => rpc("owner_update_station", { p_station: s.id, p_name: s.name, p_active: v }))} label={t("st.activeLabel")} />
+          </Step>
+          <Step n={5} title={t("stm.title")} hint={t("stm.hint")}>
+            <StationStatement stationId={s.id} />
           </Step>
         </div>
       ) : null}

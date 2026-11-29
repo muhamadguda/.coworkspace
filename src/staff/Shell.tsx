@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { trackHeaderHeight } from "./SectionNav";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, rpc, supabase } from "@/lib/supabase";
@@ -27,15 +28,18 @@ import { SettingsAdmin } from "./owner/SettingsAdmin";
 import { TeamAdmin } from "./owner/TeamAdmin";
 import { StaffPayAdmin } from "./owner/StaffPayAdmin";
 import { Reports } from "./owner/Reports";
+import { ExpensesAdmin } from "./owner/ExpensesAdmin";
+import { VouchersAdmin } from "./owner/VouchersAdmin";
 import { Guide } from "./Guide";
 
-type Tab = "board" | "orders" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "custommenus" | "stations" | "events" | "settings" | "team" | "pay" | "reports" | "guide";
-const OWNER_TABS: Tab[] = ["menu", "custommenus", "stations", "events", "settings", "team", "pay", "reports"];
+type Tab = "board" | "orders" | "kitchen" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "custommenus" | "stations" | "vouchers" | "events" | "settings" | "team" | "pay" | "expenses" | "reports" | "guide";
+const OWNER_TABS: Tab[] = ["menu", "custommenus", "stations", "vouchers", "events", "settings", "team", "pay", "expenses", "reports"];
 
 export function Shell() {
   const { t } = useI18n();
   const snap = useSnap();
   const isOwner = useIsOwner();
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || "board");
   const [focus, setFocus] = useState<string | undefined>();
   const [boardKey, setBoardKey] = useState(0);
@@ -87,6 +91,7 @@ export function Shell() {
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: "board", label: t("s.nav.board") },
     { id: "orders", label: t("s.nav.orders"), badge: newCount },
+    { id: "kitchen", label: t("k.nav") },
     { id: "bills", label: t("s.nav.bills") },
     { id: "bookings", label: t("s.nav.bookings"), badge: pendingBookings },
     { id: "customers", label: t("s.nav.customers") },
@@ -97,10 +102,12 @@ export function Shell() {
           { id: "menu", label: t("s.nav.menu") },
           { id: "custommenus", label: t("stn.menus") },
           { id: "stations", label: t("stn.nav") },
+          { id: "vouchers", label: t("vc.nav") },
           { id: "events", label: t("s.nav.events") },
           { id: "settings", label: t("s.nav.settings") },
           { id: "team", label: t("s.nav.team") },
           { id: "pay", label: t("sp.nav") },
+          { id: "expenses", label: t("ex.nav") },
           { id: "reports", label: t("s.nav.reports") },
         ] as { id: Tab; label: string }[])
       : []),
@@ -128,7 +135,8 @@ export function Shell() {
             <button
               key={x.id}
               type="button"
-              onClick={() => goto(x.id)}
+              // The kitchen screen is its own full-screen page (for a screen in the kitchen or at the bar).
+              onClick={() => (x.id === "kitchen" ? router.push("/staff/kitchen") : goto(x.id))}
               aria-current={active === x.id ? "page" : undefined}
               className={cx(
                 "h-12 ps-3 pe-4 rounded-[6px] border-2 text-[15px] font-bold inline-flex items-center gap-2 transition-colors",
@@ -160,6 +168,8 @@ export function Shell() {
         {active === "settings" && <SettingsAdmin />}
         {active === "team" && <TeamAdmin />}
         {active === "pay" && <StaffPayAdmin />}
+        {active === "vouchers" && <VouchersAdmin />}
+        {active === "expenses" && <ExpensesAdmin />}
         {active === "reports" && <Reports />}
         {active === "guide" && <Guide />}
       </main>
@@ -362,6 +372,9 @@ function UserMenu() {
 function TabIcon({ id }: { id: Tab }) {
   const d: Record<Tab, string> = {
     board: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+    kitchen: "M6 13.9A4 4 0 0 1 7.5 6a5 5 0 0 1 9 0A4 4 0 0 1 18 13.9V20H6zM6 17h12",
+    vouchers: "M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM9 9l6 6M9.5 14.5h.01M14.5 9.5h.01",
+    expenses: "M12 3v18M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6",
     orders: "M5 8h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 3v2M11 3v2M14 3v2",
     bills: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3",
     bookings: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
