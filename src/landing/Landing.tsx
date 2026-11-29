@@ -72,7 +72,7 @@ export function Landing({ menuQr: _menuQr }: { menuQr?: string }) {
             </div>
           </header>
 
-          <div className="relative z-[1] grid gap-1 px-5 pt-2 sm:px-8 md:max-w-[46%]">
+          <div className="relative z-[1] grid gap-1 px-5 pt-2 sm:px-8 md:mr-auto md:max-w-[46%]">
             <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-70">{t("l.t1")} · {t("l.openLate")}</p>
             <h1 className="font-display text-[clamp(64px,11vw,132px)] font-bold leading-[0.86]">{t("l.s1")}</h1>
             <p className="max-w-[28ch] text-lg leading-snug font-medium sm:text-xl">{t("l.s1b")}</p>
