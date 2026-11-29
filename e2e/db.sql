@@ -535,12 +535,12 @@ begin
   select bill_id into bid from orders where id = ord;
   -- Earlier blocks may leave price rules in place; pay half of what the server says the bill is.
   perform set_config('role', 'postgres', true);
-  sub := money(bill_items_total(bid) + (select room_fee_share from bills where id = bid));
+  sub := public.money(bill_items_total(bid) + (select room_fee_share from bills where id = bid));
   perform set_config('role', 'authenticated', true);
   perform staff_op8(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object(
     'bill_id', bid, 'voucher_code', 'HALF-E2E', 'pay_later', 0,
-    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', sub - money(sub / 2))))));
-  assert (select discount_amount from bills where id = bid) = money(sub / 2) and (select status from bills where id = bid) = 'closed', 'voucher took half off';
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', sub - public.money(sub / 2))))));
+  assert (select discount_amount from bills where id = bid) = public.money(sub / 2) and (select status from bills where id = bid) = 'closed', 'voucher took half off';
   assert (select uses from vouchers where code = 'HALF-E2E') = 1 and exists (select 1 from voucher_uses where bill_id = bid), 'voucher use counted';
   begin
     perform staff_check_voucher('HALF-E2E');
