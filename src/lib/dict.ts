@@ -967,10 +967,11 @@ export const dict = {
   "st.menuRegular": ["الأعضاء بيشوفوا المنيو العادي.", "Members see the regular menu."],
   "st.editMenus": ["عدّل المنيوهات الخاصة", "Edit custom menus"],
   "st.stepAccount": ["الحساب", "Account"],
-  "st.stepAccountHint": ["الحساب المفتوح بيتقفل من «الزيارات» زي أي حساب. حد الآجل: أقصى مبلغ يفضل عليها.", "The open tab is settled from Bills like any bill. Pay-later limit: the most it may owe."],
+  "st.stepAccountHint": ["الحساب المفتوح بيتقفل من «الزيارات» زي أي حساب. حد الآجل: أقصى مبلغ عليها، والحساب المفتوح محسوب معاه؛ الأعضاء مش هيقدروا يطلبوا بعده. 0 = من غير حد للطلب.", "The open tab is settled from Bills like any bill. Pay-later limit: the most it may owe, open tab included; members can't order past it. 0 = no cap on ordering."],
   "st.stepName": ["الاسم والتشغيل", "Name and on/off"],
   "st.activeLabel": ["الستيشن شغّالة (لو متوقفة محدش يقدر يطلب عليها)", "Station is on (when off, nobody can order on it)"],
   "err.not_station_member": ["إنت مش عضو في ستيشن.", "You're not a member of a station."],
+  "err.station_limit": ["حساب الستيشن وصل للحد. كلّم الكاونتر.", "This station has reached its limit. Please ask the counter."],
   "err.already_in_station": ["الرقم ده في ستيشن تانية.", "That number is in another station."],
 } as const satisfies Record<string, readonly [string, string]>;
 
