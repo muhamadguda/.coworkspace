@@ -26,7 +26,7 @@ export default async function Image() {
           <img src={logo} width={362} height={158} alt="" />
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ color: "#eaf0ea", fontSize: 64, fontWeight: 700, letterSpacing: -1 }}>Focus. Work. Play.</div>
-            <div style={{ color: "#b9c8c0", fontSize: 30 }}>Co-working · café · rooms by the hour · dotswork.space</div>
+            <div style={{ color: "#b9c8c0", fontSize: 30 }}>Co-working · café · spaces by the hour · dotswork.space</div>
           </div>
         </div>
       </div>

@@ -25,7 +25,7 @@ test("QR order reaches the counter, gets accepted, and lands on the bill", async
   await customer.getByRole("button", { name: /Review order/ }).click();
   await customer.locator("#order-phone").fill(phone);
   await customer.getByRole("button", { name: /Send order/ }).click();
-  await expect(customer.getByText("Your order reached the counter")).toBeVisible();
+  await expect(customer.getByText("The order is on its way to you").first()).toBeVisible();
   await expect.poll(() => sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${phone}' and o.status = 'new'`)).toBe("1");
 
   const staff = await browser.newPage();

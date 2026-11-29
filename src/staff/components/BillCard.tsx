@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Bill } from "@/lib/types";
-import { Button, Card, Field, Input, Pill, Sheet, cx } from "@/components/ui";
-import { billItemsTotal, bundleOfItem, billRoomAmount, customerById, itemsOf, ordersOfBill, placeById } from "../derive";
+import { Button, Card, Field, Input, Pill, Segmented, Sheet, cx } from "@/components/ui";
+import { billItemsTotal, bundleOfItem, billRoomAmount, customerById, itemsOf, openBillOfCustomer, ordersOfBill, placeById } from "../derive";
 import { dispatch } from "../store";
 import { useNow, useSnap } from "../hooks";
 import { printBill } from "../receipts";
 import { OrderPad } from "./OrderPad";
 import { CheckoutSheet } from "./CheckoutSheet";
+import { CustomerPicker } from "./CustomerPicker";
 
 export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   const { t, n, money, time, lang } = useI18n();
@@ -170,7 +171,7 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
           </div>
         </Sheet>
       ) : null}
-      <MoveSheet open={moving} onClose={() => setMoving(false)} billId={bill.id} currentPlace={bill.place_id} />
+      {moving ? <MoveSheet open={moving} onClose={() => setMoving(false)} billId={bill.id} currentPlace={bill.place_id} /> : null}
 
       <Sheet
         open={!!cancelling}
@@ -191,35 +192,110 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
 }
 
 function MoveSheet({ open, onClose, billId, currentPlace }: { open: boolean; onClose: () => void; billId: string; currentPlace: string | null }) {
-  const { t, n } = useI18n();
+  const { t, n, money } = useI18n();
   const snap = useSnap();
+  const now = useNow(15000);
+  const [tab, setTab] = useState<"place" | "customer">("place");
+  const [to, setTo] = useState<string | null>(null);
   const places = snap.places.filter((p) => p.active && p.id !== currentPlace);
   const bill = snap.bills.find((b) => b.id === billId);
+  if (!open || !bill) return null;
+  const sess = bill.session_id ? snap.sessions.find((s) => s.id === bill.session_id && s.status === "active") : undefined;
+  const isBooker = sess?.booker_customer_id === bill.customer_id;
+  const from = customerById(snap, bill.customer_id);
+  const amount = billItemsTotal(snap, bill.id) + billRoomAmount(snap, bill, now).amount;
+  const label = (c?: { name: string; phone: string }) => c?.name || c?.phone || "—";
+
+  function close() {
+    setTo(null);
+    setTab("place");
+    onClose();
+  }
   function move(placeId: string | null) {
     const target = placeId ? snap.places.find((p) => p.id === placeId) : null;
     const activeSess = target?.kind === "room" ? snap.sessions.find((s) => s.place_id === target.id && s.status === "active") : undefined;
     if (target?.kind === "room" && !activeSess && bill) {
       // Free room: this customer becomes the booker of a new session there.
-      onClose();
+      close();
       window.dispatchEvent(new CustomEvent("dot:start-session", { detail: { placeId: target.id, customerId: bill.customer_id } }));
       return;
     }
     dispatch("move_bill", { bill_id: billId, place_id: placeId });
-    onClose();
+    close();
   }
+
+  const target = to ? customerById(snap, to) : undefined;
+  const targetBill = to ? openBillOfCustomer(snap, to) : undefined;
+  const targetSess = targetBill?.session_id ? snap.sessions.find((s) => s.id === targetBill.session_id && s.status === "active") : undefined;
+  const blocked = isBooker && !!targetSess && targetSess.id !== sess?.id;
+  const where = (b?: Bill) => (b ? n(placeById(snap, b.place_id)) || t("common.counter") : "");
+
   return (
-    <Sheet open={open} onClose={onClose} title={t("bl.moveTo")}>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        {places.map((p) => {
-          const busy = p.kind === "room" ? snap.sessions.some((s) => s.place_id === p.id && s.status === "active") : snap.bills.some((b) => b.place_id === p.id && b.status === "open");
-          return (
-            <Button key={p.id} variant={busy ? "outline" : "free"} onClick={() => move(p.id)} className="h-14">
-              {n(p)}
+    <Sheet
+      open
+      onClose={close}
+      title={t("bl.moveTo")}
+      footer={
+        tab === "customer" && to ? (
+          <>
+            <Button onClick={() => setTo(null)}>{t("common.back")}</Button>
+            <Button variant="primary" disabled={blocked} onClick={() => { dispatch("move_bill_to_customer", { bill_id: billId, customer_id: to }); close(); }}>
+              {t("mv.confirm")}
             </Button>
-          );
-        })}
-        {currentPlace ? <Button className="h-14" onClick={() => move(null)}>{t("common.counter")}</Button> : null}
-      </div>
+          </>
+        ) : undefined
+      }
+    >
+      <Segmented
+        value={tab}
+        onChange={(v) => { setTab(v); setTo(null); }}
+        options={[{ value: "place", label: t("mv.place") }, { value: "customer", label: t("mv.customer") }]}
+      />
+      {tab === "place" ? (
+        isBooker ? (
+          <p className="text-sm text-muted">{t("mv.bookerStays")}</p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {places.map((p) => {
+              const busy = p.kind === "room" ? snap.sessions.some((s) => s.place_id === p.id && s.status === "active") : snap.bills.some((b) => b.place_id === p.id && b.status === "open");
+              return (
+                <Button key={p.id} variant={busy ? "outline" : "free"} onClick={() => move(p.id)} className="h-14">
+                  {n(p)}
+                </Button>
+              );
+            })}
+            {currentPlace ? <Button className="h-14" onClick={() => move(null)}>{t("common.counter")}</Button> : null}
+          </div>
+        )
+      ) : !to ? (
+        <>
+          <p className="text-sm text-muted">{t("mv.customerHint", { name: label(from) })}</p>
+          <CustomerPicker label={t("mv.newOwner")} exclude={[bill.customer_id]} onPick={setTo} />
+        </>
+      ) : (
+        <div className="grid gap-2">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
+            <Card className="p-2 grid">
+              <span className="font-semibold truncate">{label(from)}</span>
+              <span className="num text-sm text-muted">{money(amount)}</span>
+            </Card>
+            <span aria-hidden className="text-xl">→</span>
+            <Card className="p-2 grid">
+              <span className="font-semibold truncate">{label(target)}</span>
+              <span className="num text-sm text-muted">{target?.phone}</span>
+            </Card>
+          </div>
+          {blocked ? (
+            <p className="text-sm text-busy font-semibold">{t("err.target_in_other_room")}</p>
+          ) : (
+            <ul className="grid gap-1 text-sm list-disc ps-5">
+              <li>{targetBill ? t("mv.merge", { name: label(target), where: where(targetBill) }) : t("mv.handsOver", { name: label(target) })}</li>
+              {isBooker ? <li>{t("mv.bookerToo", { name: label(target) })}</li> : null}
+              <li className="text-muted">{t("mv.audit")}</li>
+            </ul>
+          )}
+        </div>
+      )}
     </Sheet>
   );
 }

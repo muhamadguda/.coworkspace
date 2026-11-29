@@ -405,7 +405,7 @@ function PrintQrs() {
   const o = customerOrigin();
   const items: { key: string; label: string; hint: string; card: QrCard | null }[] = [
     { key: "menu", label: t("qr.menu"), hint: "/menu", card: { value: `${o}/menu`, titleAr: "المنيو", titleEn: "Menu", ctaAr: "امسح واطلب", ctaEn: "Scan to order" } },
-    { key: "book", label: t("qr.book"), hint: "/menu?tab=book", card: { value: `${o}/menu?tab=book`, titleAr: "احجز أوضة", titleEn: "Book a room", ctaAr: "امسح واحجز", ctaEn: "Scan to book" } },
+    { key: "book", label: t("qr.book"), hint: "/menu?tab=book", card: { value: `${o}/menu?tab=book`, titleAr: "احجز مساحة", titleEn: "Book a space", ctaAr: "امسح واحجز", ctaEn: "Scan to book" } },
     { key: "events", label: t("qr.events"), hint: "/events", card: { value: `${o}/events`, titleAr: "الإيفنتات", titleEn: "Events", ctaAr: "امسح واحجز مكانك", ctaEn: "Scan to save your seat" } },
     { key: "wifi", label: t("wifi.title"), hint: st.wifi_ssid || t("qr.setFirst"), card: st.wifi_ssid ? wifiCard(st.wifi_ssid, st.wifi_password ?? "") : null },
     { key: "instapay", label: t("pay.title"), hint: st.instapay_link || t("qr.setFirst"), card: st.instapay_link ? { value: st.instapay_link, titleAr: "ادفع بإنستاباي", titleEn: "Pay with InstaPay", ctaAr: "امسح وحوّل", ctaEn: "Scan to pay" } : null },
