@@ -33,7 +33,7 @@ export function BookView({ catalog }: { catalog: Catalog }) {
   const errText = useErrorText();
   const rooms = catalog.places.filter((p) => p.kind === "room");
   const [roomId, setRoomId] = useState(rooms[0]?.id ?? "");
-  const roomModes = catalog.modes.filter((m) => modeFits(m, "room"));
+  const roomModes = catalog.modes.filter((m) => modeFits(m, "room") && !m.staff_only);
   const [modeId, setModeId] = useState(roomModes[0]?.id ?? "");
   const [day, setDay] = useState(cairoToday());
   const [clock, setClock] = useState("18:00");
