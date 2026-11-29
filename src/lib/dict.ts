@@ -46,6 +46,7 @@ export const dict = {
 
   // landing
   "l.dayTitle": ["يومك في dot", "A day at dot"],
+  "l.skip": ["تخطَّ للوورك سبيس", "Skip to the workspace"],
   "l.dragHint": ["اسحب النقطة", "Drag the dot"],
   "l.t1": ["الصبح", "Morning"],
   "l.t2": ["الضهر", "Midday"],

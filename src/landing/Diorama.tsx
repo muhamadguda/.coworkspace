@@ -215,11 +215,12 @@ export function Diorama({ input, className }: { input: React.RefObject<DioramaIn
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       const narrow = w / h < 0.9;
+      // Keep every room in frame, and leave the top of the picture as sky for the word.
+      // Phones sit a little closer than desktop so the floor isn't a strip at the bottom.
       camera.fov = narrow ? 46 : 30;
-      camera.position.set(narrow ? 0 : 3, narrow ? 22 : 15.5, narrow ? 27 : 23);
-      camera.lookAt(0, -1.5, 0);
-      // Push the model down the frame so the top of the screen is open sky for the words.
-      camera.setViewOffset(w, h, 0, -h * (narrow ? 0.34 : 0.33), w, h);
+      camera.position.set(narrow ? 0 : 3, narrow ? 17.2 : 15.8, narrow ? 25.5 : 23.4);
+      camera.lookAt(0, narrow ? -0.8 : -1.7, 0);
+      camera.setViewOffset(w, h, 0, -h * (narrow ? 0.18 : 0.32), w, h);
       camera.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(resize);
