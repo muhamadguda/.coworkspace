@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useI18n } from "@/lib/i18n";
 import { rpc } from "@/lib/supabase";
-import { modeFits, rateFor } from "@/lib/pricing";
 import type { Catalog } from "@/lib/types";
 import type { DictKey } from "@/lib/dict";
 import { LangSwitch, Logo, cx } from "@/components/ui";
@@ -16,7 +15,7 @@ import { SampleEvents } from "./SampleEvents";
 const Diorama = dynamic(() => import("./Diorama").then((m) => m.Diorama), { ssr: false });
 
 // The page is one day at dots. Scrolling (or dragging along the timeline) moves the clock
-// from morning to 3 AM (dots never closes): the sun crosses a 3D model of the place, shadows move, the rooms
+// from morning to late night: the sun crosses a 3D model of the place, shadows move, the spaces
 // light up at night, and the word on screen changes with the hour.
 const TEAL = "#173a39";
 const NIGHT = "#081716";
@@ -41,7 +40,7 @@ export function Landing({ menuQr }: { menuQr?: string }) {
       <Day catalog={catalog} />
       <Doors />
       <Floor catalog={catalog} />
-      <Board catalog={catalog} menuQr={menuQr} />
+      <Board menuQr={menuQr} />
       <SampleEvents />
       <Events catalog={catalog} />
       <Call />
@@ -219,20 +218,26 @@ function Doors() {
   );
 }
 
-// ---------------------------------------------------------------- the floor (live rooms + prices)
+// What customers can book. Staff still see and book every real space (PlayStation included) on their side.
+const OFFERS = [
+  { id: "sp-work", name: "l.spWork", body: "l.spWorkB" },
+  { id: "sp-lecture", name: "l.spLecture", body: "l.spLectureB" },
+  { id: "sp-meeting", name: "l.spMeeting", body: "l.spMeetingB" },
+] as const;
+
+// ---------------------------------------------------------------- the floor (spaces to book + live shared areas)
 function Floor({ catalog }: { catalog: Catalog | null }) {
   const { t, n, money, lang } = useI18n();
   const places = catalog?.places ?? [];
-  const rooms = places.filter((p) => p.kind === "room");
   const tables = places.filter((p) => p.kind === "table");
   const areas = places.filter((p) => p.kind === "area").map((p) => {
     const a = catalog?.areas?.find((x) => x.id === p.id);
     return { ...p, capacity: a?.capacity ?? null, occupied: a?.occupied ?? 0 };
   });
-  const spots = [...rooms, ...areas];
-  const [sel, setSel] = useState<string | null>(null);
-  const spot = spots.find((r) => r.id === sel) ?? spots[0];
-  const selArea = areas.find((a) => a.id === spot?.id);
+  const [sel, setSel] = useState<string>(OFFERS[0].id);
+  const offer = OFFERS.find((o) => o.id === sel);
+  const selArea = offer ? undefined : areas.find((a) => a.id === sel);
+  const title = offer ? t(offer.name) : selArea ? n(selArea) : "…";
   const FREE = "#4cc38a";
   const BUSY = "#f0756c";
   const zone = (label: string) => <span className="text-[11px] uppercase tracking-[0.3em] opacity-60">{label}</span>;
@@ -251,35 +256,26 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
             </div>
           </div>
 
-          {/* The plan: rooms, shared areas with a dot per seat, tables, and the counter. */}
+          {/* The plan: spaces to book, shared areas with a dot per seat, tables, and the counter. */}
           <div className="grid gap-5 p-4 sm:p-5 rounded-[4px] border-2" style={{ borderColor: `${SAGE}1f`, background: "#0f2a29", backgroundImage: `radial-gradient(${SAGE}14 1.2px, transparent 1.4px)`, backgroundSize: "18px 18px" }}>
-            {rooms.length || !catalog ? (
-              <div className="grid gap-2">
-                {zone(t("common.rooms"))}
-                <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
-                  {(rooms.length ? rooms : [null, null]).map((r, i) =>
-                    r ? (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setSel(r.id)}
-                        aria-pressed={spot?.id === r.id}
-                        className="min-h-24 rounded-[4px] border-2 p-3 text-start grid content-between gap-3 transition-all duration-300 hover:-translate-y-0.5"
-                        style={{ borderColor: spot?.id === r.id ? MUSTARD : r.busy ? `${BUSY}aa` : `${FREE}88`, background: r.busy ? "rgba(240,117,108,0.12)" : "rgba(76,195,138,0.08)", boxShadow: spot?.id === r.id ? `0 0 0 4px ${MUSTARD}33` : undefined }}
-                      >
-                        <span className="font-display text-xl sm:text-2xl font-bold leading-tight">{n(r)}</span>
-                        <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
-                          <span className="live-pulse size-2.5 rounded-full" style={{ background: r.busy ? BUSY : FREE }} />
-                          {r.busy ? t("common.inUse") : t("common.free")}
-                        </span>
-                      </button>
-                    ) : (
-                      <span key={i} className="min-h-24 rounded-[4px] bg-white/5 animate-pulse" />
-                    ),
-                  )}
-                </div>
+            <div className="grid gap-2">
+              {zone(t("l.spacesZone"))}
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {OFFERS.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => setSel(o.id)}
+                    aria-pressed={sel === o.id}
+                    className="min-h-24 rounded-[4px] border-2 p-3 text-start grid content-between gap-3 transition-all duration-300 hover:-translate-y-0.5"
+                    style={{ borderColor: sel === o.id ? MUSTARD : `${SAGE}33`, background: "rgba(234,240,234,0.04)", boxShadow: sel === o.id ? `0 0 0 4px ${MUSTARD}33` : undefined }}
+                  >
+                    <span className="font-display text-xl sm:text-2xl font-bold leading-tight">{t(o.name)}</span>
+                    <span className="text-xs sm:text-sm opacity-75">{t(o.body)}</span>
+                  </button>
+                ))}
               </div>
-            ) : null}
+            </div>
 
             {areas.length ? (
               <div className="grid gap-2">
@@ -293,9 +289,9 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
                         key={a.id}
                         type="button"
                         onClick={() => setSel(a.id)}
-                        aria-pressed={spot?.id === a.id}
+                        aria-pressed={sel === a.id}
                         className="rounded-[4px] border-2 p-3 text-start grid gap-3 transition-all duration-300 hover:-translate-y-0.5"
-                        style={{ borderColor: spot?.id === a.id ? MUSTARD : free === 0 ? `${BUSY}aa` : `${FREE}88`, background: "rgba(234,240,234,0.04)", boxShadow: spot?.id === a.id ? `0 0 0 4px ${MUSTARD}33` : undefined }}
+                        style={{ borderColor: sel === a.id ? MUSTARD : free === 0 ? `${BUSY}aa` : `${FREE}88`, background: "rgba(234,240,234,0.04)", boxShadow: sel === a.id ? `0 0 0 4px ${MUSTARD}33` : undefined }}
                       >
                         <span className="flex items-baseline justify-between gap-3">
                           <span className="font-display text-xl sm:text-2xl font-bold leading-tight">{n(a)}</span>
@@ -329,25 +325,13 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
           </div>
         </div>
 
-        {/* The chosen spot: what it costs, and how to get it. */}
+        {/* The chosen spot: what it is, and how to get it. */}
         <div className="lg:sticky lg:top-10 grid gap-5 border-t-2 lg:border-t-0 lg:border-s-2 pt-6 lg:pt-0 lg:ps-10" style={{ borderColor: `${SAGE}33` }}>
           <span className="text-xs uppercase tracking-[0.3em] opacity-60">{t("l.pickRoom")}</span>
           <div className="grid gap-1">
-            <h3 key={spot?.id} className="word-in font-display font-bold text-5xl sm:text-6xl leading-tight">{spot ? n(spot) : "…"}</h3>
-            {selArea ? <span className="text-sm font-semibold opacity-80">{t("l.areaNote")}</span> : null}
+            <h3 key={sel} className="word-in font-display font-bold text-5xl sm:text-6xl leading-tight">{title}</h3>
+            <span className="text-sm font-semibold opacity-80">{offer ? `${t(offer.body)} ${t("l.spNote")}` : t("l.areaNote")}</span>
           </div>
-          <ul className="grid">
-            {(catalog?.modes ?? []).filter((m) => modeFits(m, spot?.kind)).map((m) => (
-              <li key={m.id} className="flex items-baseline gap-3 py-3 border-b" style={{ borderColor: `${SAGE}22` }}>
-                <span className="font-semibold">{n(m)}</span>
-                <span aria-hidden className="flex-1 border-b-2 border-dotted -translate-y-1" style={{ borderColor: `${SAGE}40` }} />
-                <span className="num font-bold text-xl whitespace-nowrap">
-                  {catalog ? money(rateFor(catalog.modes, catalog.mode_prices, spot?.id, m.id)) : ""}
-                  <span className="text-sm font-medium opacity-60">{t("common.perHour")}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
           {catalog?.happy_hours?.length ? (
             <div className="grid gap-2">
               <span className="text-xs uppercase tracking-[0.3em] opacity-60">{t("hh.title")}</span>
@@ -381,7 +365,7 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
             </a>
           ) : (
             <a href="/menu?tab=book" className="justify-self-start h-14 px-7 inline-flex items-center rounded-full font-bold text-lg transition-transform hover:scale-[1.04]" style={{ background: MUSTARD, color: TEAL }}>
-              {t("l.bookThis")}
+              {t("l.book")}
             </a>
           )}
         </div>
@@ -390,37 +374,18 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
   );
 }
 
-// ---------------------------------------------------------------- the menu board
-function Board({ catalog, menuQr }: { catalog: Catalog | null; menuQr?: string }) {
-  const { t, n, money } = useI18n();
-  const items = (catalog?.items ?? []).filter((i) => i.available).slice(0, 10);
+// ---------------------------------------------------------------- the menu (QR only; prices live on /menu)
+function Board({ menuQr }: { menuQr?: string }) {
+  const { t } = useI18n();
   return (
     <section style={{ background: SAGE, color: TEAL }}>
-      <div className="mx-auto max-w-7xl py-20 sm:py-28 grid gap-12 lg:grid-cols-[1fr_1.2fr] items-start" style={gutter}>
+      <div className="mx-auto max-w-7xl py-20 sm:py-28 grid gap-10 md:grid-cols-[1fr_auto] items-center" style={gutter}>
         <div className="grid content-start gap-6">
           <h2 className="font-display font-bold text-[clamp(52px,8.5vw,120px)] leading-[0.88]">{t("l.scanTitle")}</h2>
           <p className="text-lg max-w-[38ch] opacity-80">{t("l.scanLede")}</p>
-          <ScanTile svg={menuQr} />
+          <a href="/menu" className="justify-self-start text-base font-semibold underline underline-offset-4" style={{ textDecorationColor: MUSTARD }}>{t("l.fullMenu")}</a>
         </div>
-        <div className="rounded-[4px] p-6 sm:p-10 -rotate-[0.6deg] shadow-[0_30px_60px_-30px_rgba(8,23,22,0.6)]" style={{ background: TEAL, color: SAGE }}>
-          <div className="flex items-baseline justify-between gap-4 mb-6">
-            <h3 className="font-display text-3xl font-bold">{t("l.boardTitle")}</h3>
-            <a href="/menu" className="text-sm font-semibold underline underline-offset-4" style={{ textDecorationColor: MUSTARD }}>{t("l.fullMenu")}</a>
-          </div>
-          <ul className="grid">
-            {(items.length ? items : Array.from({ length: 8 }, () => null)).map((it, i) =>
-              it ? (
-                <li key={it.id} className="flex items-baseline gap-3 py-3">
-                  <span className="text-lg font-semibold">{n(it)}</span>
-                  <span aria-hidden className="flex-1 border-b-2 border-dotted -translate-y-1" style={{ borderColor: `${SAGE}35` }} />
-                  <span className="num text-lg font-bold" style={{ color: MUSTARD }}>{money(it.price)}</span>
-                </li>
-              ) : (
-                <li key={i} className="h-11 my-1 rounded-[2px] bg-white/5 animate-pulse" />
-              ),
-            )}
-          </ul>
-        </div>
+        <ScanTile svg={menuQr} />
       </div>
     </section>
   );

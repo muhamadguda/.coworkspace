@@ -24,16 +24,16 @@ const STAFF: Section[] = [
   },
   {
     id: "rooms",
-    title: { ar: "الأوض والوقت", en: "Rooms and time" },
+    title: { ar: "المساحات والوقت", en: "Spaces and time" },
     steps: [
-      { ar: "من «الأوض والترابيزات»: الأخضر فاضي والأحمر مشغول.", en: "In “Board”: green is free, red is in use." },
-      { ar: "دوس على أوضة فاضية ← «ابدأ وقت». اختار صاحب الحجز برقم الموبايل، والنوع (مذاكرة، بلايستيشن…)، ومفتوح ولا مدة محددة.", en: "Tap a free room → “Start session”. Pick the booker by phone number, the mode (study, PlayStation…), and open-ended or fixed time." },
-      { ar: "لو جالهم حد: «ضيف شخص». كل واحد ليه زيارة لوحده، والأوضة على صاحب الحجز إلا لو قسمتوها.", en: "Someone joins: “Add person”. Everyone gets their own bill; the room goes on the booker unless you split it." },
+      { ar: "من «المساحات والترابيزات»: الأخضر فاضي والأحمر مشغول.", en: "In “Board”: green is free, red is in use." },
+      { ar: "دوس على مساحة فاضية ← «ابدأ وقت». اختار صاحب الحجز برقم الموبايل، والنوع (مذاكرة، بلايستيشن…)، ومفتوح ولا مدة محددة.", en: "Tap a free space → “Start session”. Pick the booker by phone number, the mode (study, PlayStation…), and open-ended or fixed time." },
+      { ar: "لو جالهم حد: «ضيف شخص». كل واحد ليه زيارة لوحده، والمساحة على صاحب الحجز إلا لو قسمتوها.", en: "Someone joins: “Add person”. Everyone gets their own bill; the space goes on the booker unless you split it." },
       { ar: "غيروا النشاط (مثلاً من مذاكرة لبلايستيشن)؟ «غيّر النوع». كل جزء بيتحسب بسعره.", en: "They switch activity (say study → PlayStation)? “Change mode”. Each part is billed at its own price." },
-      { ar: "في الآخر: «اقفل واحسب». لو فيه وقت زيادة بعد السماح، تقدر تحسبه أو تسامح فيه. اختار مين يدفع الأوضة.", en: "At the end: “End and calculate”. If they stayed past the grace time you can charge it or let it go. Choose who pays the room." },
-      { ar: "لو صاحب الحجز عنده باقة ساعات أو مكافأة، بتتخصم لوحدها من سعر الأوضة (تقدر تقفلها).", en: "If the booker has an hour bundle or a reward, it comes off the room price automatically (you can switch it off)." },
+      { ar: "في الآخر: «اقفل واحسب». لو فيه وقت زيادة بعد السماح، تقدر تحسبه أو تسامح فيه. اختار مين يدفع المساحة.", en: "At the end: “End and calculate”. If they stayed past the grace time you can charge it or let it go. Choose who pays the space." },
+      { ar: "لو صاحب الحجز عنده باقة ساعات أو مكافأة، بتتخصم لوحدها من سعر المساحة (تقدر تقفلها).", en: "If the booker has an hour bundle or a reward, it comes off the space price automatically (you can switch it off)." },
     ],
-    tip: { ar: "حد ماشي بدري والأوضة لسه شغالة؟ من زيارته «ماشي دلوقتي · يدفع اللي عليه». صاحب الحجز ماشي؟ «انقل الحجز لحد تاني».", en: "Someone leaves early while the room runs? On their bill: “Leaving now · pay own items”. The booker leaves? “Hand over the booking”." },
+    tip: { ar: "حد ماشي بدري والمساحة لسه شغالة؟ من زيارته «ماشي دلوقتي · يدفع اللي عليه». صاحب الحجز ماشي؟ «انقل الحجز لحد تاني».", en: "Someone leaves early while the space runs? On their bill: “Leaving now · pay own items”. The booker leaves? “Hand over the booking”." },
   },
   {
     id: "areas",
@@ -63,7 +63,7 @@ const STAFF: Section[] = [
     id: "checkout",
     title: { ar: "الدفع وقفل الزيارة", en: "Checkout and payment" },
     steps: [
-      { ar: "من «الزيارات» أو من على الأوضة: «ادفع واقفل». قفل الأوضة الأول لو كانت شغالة.", en: "From “Bills” or the room: “Checkout”. End the room first if it's still running." },
+      { ar: "من «الزيارات» أو من على المساحة: «ادفع واقفل». قفل المساحة الأول لو كانت شغالة.", en: "From “Bills” or the space: “Checkout”. End the space first if it's still running." },
       { ar: "قسّم الدفع براحتك: كاش، إنستاباي، فودافون كاش، أو آجل (لحد حد الآجل بتاع العميل).", en: "Split the payment any way: Cash, InstaPay, Vodafone Cash, or Pay later (up to the customer's limit)." },
       { ar: "خصم؟ اكتب المبلغ أو النسبة والسبب. لو أكبر من المسموح، صاحب المكان يكتب رقمه والباسورد.", en: "Discount? Enter the amount or percent and a reason. Above your limit, the owner types their phone and password." },
       { ar: "شغّل «اطبع الإيصال» أو «ابعت الفاتورة واتساب» قبل ما تقفل.", en: "Turn on “Print receipt” or “Send receipt on WhatsApp” before closing." },
@@ -77,7 +77,7 @@ const STAFF: Section[] = [
       { ar: "الحجوزات من الموبايل بتيجي «مستنية». «أكد» أو «ارفض»، وابعت للعميل واتساب بالتأكيد.", en: "Online bookings arrive as pending. “Confirm” or “Reject”, then send the customer a WhatsApp confirmation." },
       { ar: "حجز بالتليفون؟ «حجز جديد».", en: "Booking by phone? “New booking”." },
       { ar: "لما ييجوا: «ابدأ الوقت» من الحجز نفسه. مجوش؟ «مجاش».", en: "When they arrive: “Start session” from the booking. Didn't come? “No-show”." },
-      { ar: "الأوضة اللي عليها حجز قريب بيبان عليها تنبيه في اللوحة.", en: "A room with a booking coming up shows a warning on the board." },
+      { ar: "المساحة اللي عليها حجز قريب بيبان عليها تنبيه في اللوحة.", en: "A space with a booking coming up shows a warning on the board." },
     ],
   },
   {
@@ -95,7 +95,7 @@ const STAFF: Section[] = [
     title: { ar: "آخر اليوم", en: "End of day" },
     steps: [
       { ar: "سحبت فلوس من الدرج (مشتريات مثلاً)؟ «سحب من الدرج» مع السبب.", en: "Took cash out (for supplies, say)? “Take cash out” with a reason." },
-      { ar: "اقفل كل الأوض والزيارات المفتوحة.", en: "End all rooms and close all open bills." },
+      { ar: "اقفل كل المساحات والزيارات المفتوحة.", en: "End all spaces and close all open bills." },
       { ar: "من «الدرج»: عِد الكاش واكتبه ← «اقفل اليوم». هتشوف الفرق لو فيه.", en: "In “Cash drawer”: count the cash, type it → “Close the day”. Any difference is shown." },
       { ar: "اطبع تقرير اليوم لو محتاجه.", en: "Print the day report if you need it." },
     ],
@@ -109,9 +109,9 @@ const OWNER: Section[] = [
     steps: [
       { ar: "«الإعدادات»: اسم المكان والعنوان وواتساب، وكلام آخر الإيصال.", en: "“Settings”: venue name, address, WhatsApp and the receipt footer." },
       { ar: "حساب الوقت: أقل مدة، السعر بيزيد كل كام دقيقة، والسماح بعد المدة المحددة، وساعة بداية اليوم الجديد.", en: "Billing rules: minimum time, the step the bill rounds up to, grace after a fixed time, and the hour a new business day starts." },
-      { ar: "«أنواع الاستخدام والأسعار» للسعر العادي، و«أسعار كل أوضة» لو أوضة ليها سعر مختلف.", en: "“Modes & hourly prices” for the normal price, and “Prices per room” where a room costs differently." },
-      { ar: "«الأوض والترابيزات»: ضيف وسمّي وامسح. اللي ليه زيارات قديمة بيتخبى بدل ما يتمسح.", en: "“Rooms & tables”: add, rename, delete. Anything with past bills is hidden instead of deleted." },
-      { ar: "«اطبع كل الأكواد» واحطها على الترابيزات والأوض.", en: "“Print all QR codes” and put them on the tables and rooms." },
+      { ar: "«أنواع الاستخدام والأسعار» للسعر العادي، و«أسعار كل مساحة» لو مساحة ليها سعر مختلف.", en: "“Modes & hourly prices” for the normal price, and “Prices per space” where a space costs differently." },
+      { ar: "«المساحات والترابيزات»: ضيف وسمّي وامسح. اللي ليه زيارات قديمة بيتخبى بدل ما يتمسح.", en: "“Spaces & tables”: add, rename, delete. Anything with past bills is hidden instead of deleted." },
+      { ar: "«اطبع كل الأكواد» واحطها على الترابيزات والمساحات.", en: "“Print all QR codes” and put them on the tables and spaces." },
     ],
   },
   {
@@ -135,11 +135,11 @@ const OWNER: Section[] = [
     id: "o-extras",
     title: { ar: "هابي آور، واي فاي، إنستاباي، والعروض", en: "Happy hours, Wi-Fi, InstaPay and offers" },
     steps: [
-      { ar: "«الإعدادات ← هابي آور»: الأيام، من وإمتى، ونسبة الخصم، وعلى الأوض ولا المساحات ولا الاتنين. لو بعد نص الليل اكتب النهاية أبدر من البداية.", en: "“Settings → Happy hour”: days, from and until, the discount, and rooms, shared areas or both. Past midnight? Make the end earlier than the start." },
-      { ar: "«الإعدادات ← الأوض والترابيزات ← مساحة مشتركة جديدة»: الاسم وعدد الكراسي. سعرها من «أسعار الأوض» زي أي أوضة.", en: "“Settings → Rooms & tables → New shared area”: a name and the number of seats. Price it in “Room prices” like any room." },
+      { ar: "«الإعدادات ← هابي آور»: الأيام، من وإمتى، ونسبة الخصم، وعلى المساحات ولا المساحات ولا الاتنين. لو بعد نص الليل اكتب النهاية أبدر من البداية.", en: "“Settings → Happy hour”: days, from and until, the discount, and spaces, shared areas or both. Past midnight? Make the end earlier than the start." },
+      { ar: "«الإعدادات ← المساحات والترابيزات ← مساحة مشتركة جديدة»: الاسم وعدد الكراسي. سعرها من «أسعار المساحات» زي أي مساحة.", en: "“Settings → Spaces & tables → New shared area”: a name and the number of seats. Price it in “Space prices” like any space." },
       { ar: "اكتب اسم الواي فاي والباسورد ورابط إنستاباي. بيظهروا كأكواد نقط في صفحة زيارة الزبون.", en: "Enter the Wi-Fi name and password and your InstaPay link. They show as dot codes on the guest's visit page." },
       { ar: "«العملاء ← نزّل القايمة»: ملف بأرقام اللي وافقوا على العروض بس، جاهز لواتساب.", en: "“Customers → Download list”: a file of only the people who agreed to offers, ready for WhatsApp." },
-      { ar: "«اطبع أكواد QR» بتطبع كود لكل أوضة وترابيزة ومساحة بشكل النقط.", en: "“Print QR codes” prints a dot-style code for every room, table and area." },
+      { ar: "«اطبع أكواد QR» بتطبع كود لكل مساحة وترابيزة ومساحة بشكل النقط.", en: "“Print QR codes” prints a dot-style code for every space, table and area." },
     ],
   },
   {
@@ -165,8 +165,8 @@ const OWNER: Section[] = [
     id: "o-reports",
     title: { ar: "التقارير", en: "Reports" },
     steps: [
-      { ar: "«التقارير» فوق خالص: «النهارده لحد دلوقتي» (المحصّل، الزيارات المفتوحة، أكتر أوضة وصنف، اللي قرب يخلص).", en: "Top of “Reports”: “Today so far” (collected, open bills, busiest room and item, what's running low)." },
-      { ar: "تحتها: أي فترة، فلوس بطريقة الدفع، الأوض، أكتر الأصناف، الخصومات، الآجل، الدرج، والإلغاءات. «تصدير CSV» يفتح في إكسل.", en: "Below: any date range, money by method, rooms, top items, discounts, pay-later, drawer and cancellations. “Export CSV” opens in Excel." },
+      { ar: "«التقارير» فوق خالص: «النهارده لحد دلوقتي» (المحصّل، الزيارات المفتوحة، أكتر مساحة وصنف، اللي قرب يخلص).", en: "Top of “Reports”: “Today so far” (collected, open bills, busiest space and item, what's running low)." },
+      { ar: "تحتها: أي فترة، فلوس بطريقة الدفع، المساحات، أكتر الأصناف، الخصومات، الآجل، الدرج، والإلغاءات. «تصدير CSV» يفتح في إكسل.", en: "Below: any date range, money by method, spaces, top items, discounts, pay-later, drawer and cancellations. “Export CSV” opens in Excel." },
       { ar: "زيارة اتقفلت غلط؟ من «الزيارات» ← «افتح الزيارة تاني» مع السبب. الدفع القديم بيتلغي ويفضل متسجل.", en: "A bill closed by mistake? In “Bills” → “Reopen bill” with a reason. The old payment is voided and stays on record." },
     ],
   },
