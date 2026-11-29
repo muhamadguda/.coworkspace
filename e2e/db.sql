@@ -485,4 +485,28 @@ begin
   raise notice 'custom price tests: all passed';
 end $cp$;
 
+
+-- Station orders stop at the station's pay-later limit.
+do $l$
+declare uid uuid; pub uuid; reg numeric; st jsonb; m jsonb; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id, price into pub, reg from menu_items where active and public and available and options = '[]'::jsonb and price > 5 order by sort limit 1;
+  st := owner_create_station('Limit desk');
+  m := owner_add_member('station', (st->>'id')::uuid, '01088880001', '');
+  -- Limit 0: no cap on ordering.
+  perform customer_place_order2(gen_random_uuid(), null, '01088880001', m->>'code', '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 3)), '', true);
+  perform owner_set_debt_limit((st->>'account_customer_id')::uuid, reg * 4);
+  perform customer_place_order2(gen_random_uuid(), null, '01088880001', m->>'code', '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 1)), '', true);
+  begin
+    perform customer_place_order2(gen_random_uuid(), null, '01088880001', m->>'code', '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 1)), '', true);
+    ok := false;
+  exception when others then ok := sqlerrm = 'station_limit'; end;
+  assert ok, 'station order over the limit is refused';
+  perform set_config('role', 'postgres', true);
+  raise notice 'station limit tests: all passed';
+end $l$;
+
 rollback;
