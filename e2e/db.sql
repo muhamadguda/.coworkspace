@@ -571,7 +571,7 @@ begin
   perform staff_op8(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord3, 'bill_id', gen_random_uuid())));
   r := owner_station_statement((st->>'id')::uuid, current_date);
   assert jsonb_array_length(r->'lines') = 1, format('statement has the line: %s / order %s', r, (select to_jsonb(o) from orders o where id = ord3));
-  assert r->'lines'->0->>'who' = 'Mona', format('statement names the member: %s', r->'lines');
+  assert r->'lines'->0->>'who' = (select coalesce(nullif(name, ''), phone) from customers where id = (m->>'customer_id')::uuid), format('statement names the member: %s', r->'lines');
 
   -- Expenses are owner-only.
   insert into expenses (business_day, category, amount) values (current_date, 'rent', 100);
