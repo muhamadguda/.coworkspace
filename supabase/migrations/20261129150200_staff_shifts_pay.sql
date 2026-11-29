@@ -1,6 +1,9 @@
 -- Owner-only staff admin: monthly salary, shifts with attendance, and a money ledger
 -- (advances, loans, loan repayments, deductions, bonuses). Staff can't read any of it.
 
+-- An earlier, unused clock-in table (empty) took this name; replace it.
+drop table if exists public.staff_shifts cascade;
+
 create table public.staff_pay (
   user_id uuid primary key references public.staff_profiles(user_id) on delete cascade,
   monthly_salary numeric(10,2) not null default 0 check (monthly_salary >= 0),
