@@ -227,7 +227,7 @@ const OFFERS = [
 
 // ---------------------------------------------------------------- the floor (spaces to book + live shared areas)
 function Floor({ catalog }: { catalog: Catalog | null }) {
-  const { t, n, money, lang } = useI18n();
+  const { t, n, lang } = useI18n();
   const places = catalog?.places ?? [];
   const tables = places.filter((p) => p.kind === "table");
   const areas = places.filter((p) => p.kind === "area").map((p) => {
@@ -353,7 +353,7 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
               <div className="flex flex-wrap gap-2">
                 {catalog.bundle_plans.map((b) => (
                   <span key={b.id} className="px-3 py-2 rounded-[2px] border-2 text-sm font-semibold" style={{ borderColor: MUSTARD }}>
-                    {n(b)} · <span className="num">{money(b.price)}</span>
+                    {n(b)}
                   </span>
                 ))}
               </div>
@@ -405,7 +405,7 @@ function ScanTile({ svg }: { svg?: string }) {
 
 // ---------------------------------------------------------------- what's on
 function Events({ catalog }: { catalog: Catalog | null }) {
-  const { t, lang, money, time } = useI18n();
+  const { t, lang, time } = useI18n();
   const list = (catalog?.events ?? []).slice(0, 3);
   if (!list.length) return null;
   const day = (iso: string) => new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Africa/Cairo" }).format(new Date(iso));
@@ -425,7 +425,7 @@ function Events({ catalog }: { catalog: Catalog | null }) {
                   <span className="font-display text-2xl font-bold">{lang === "ar" ? e.title_ar : e.title_en}</span>
                 </span>
                 <span className="flex items-center justify-between gap-2 text-sm font-semibold">
-                  <span>{e.price > 0 ? money(e.price) : t("ev.free")}</span>
+                  <span>{e.price > 0 ? null : t("ev.free")}</span>
                   {e.seats_left != null ? <span className="opacity-75">{e.seats_left > 0 ? t("ev.seatsLeft", { n: e.seats_left }) : t("ev.full")}</span> : null}
                 </span>
               </a>
