@@ -24,6 +24,7 @@ export type OpType =
   | "serve_order"
   | "cancel_order"
   | "move_bill"
+  | "move_bill_to_customer"
   | "checkout"
   | "pay_debt"
   | "booking_decide"
@@ -217,6 +218,30 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
     case "move_bill": {
       const sess = p.place_id ? s.sessions.find((x) => x.place_id === p.place_id && x.status === "active") : undefined;
       return { ...s, bills: patch(s.bills, p.bill_id, () => ({ place_id: p.place_id ?? null, session_id: sess?.id ?? null })) };
+    }
+    case "move_bill_to_customer": {
+      const src = s.bills.find((b) => b.id === p.bill_id && b.status === "open");
+      if (!src) return s;
+      const to = resolveCustomer(s, p.customer_id);
+      if (to === src.customer_id) return s;
+      const sess = src.session_id ? s.sessions.find((x) => x.id === src.session_id && x.status === "active") : undefined;
+      const booker = sess?.booker_customer_id === src.customer_id;
+      const sessions = booker && sess ? patch(s.sessions, sess.id, () => ({ booker_customer_id: to })) : s.sessions;
+      const dst = openBillOf(s, to);
+      if (booker && dst?.session_id && dst.session_id !== src.session_id && s.sessions.some((x) => x.id === dst.session_id && x.status === "active")) return s;
+      if (!dst) {
+        return { ...s, sessions, bills: patch(s.bills, src.id, () => ({ customer_id: to })), orders: s.orders.map((o) => (o.bill_id === src.id ? { ...o, customer_id: to } : o)) };
+      }
+      return {
+        ...s,
+        sessions,
+        bills: patch(s.bills.filter((b) => b.id !== src.id), dst.id, (b) => ({
+          room_fee_share: round2(b.room_fee_share + src.room_fee_share),
+          ...(booker ? { place_id: src.place_id, session_id: src.session_id } : {}),
+        })),
+        orders: s.orders.map((o) => (o.bill_id === src.id ? { ...o, bill_id: dst.id, customer_id: to } : o)),
+        payments: s.payments.map((x) => (x.bill_id === src.id ? { ...x, bill_id: dst.id } : x)),
+      };
     }
     case "checkout": {
       const bill = s.bills.find((b) => b.id === p.bill_id);
