@@ -194,7 +194,10 @@ begin
   acct := (st->>'account_customer_id')::uuid;
   m := owner_add_member('station', (st->>'id')::uuid, '01055550001', 'Sara');
   mcode := m->>'code';
-  insert into custom_menu_items (menu_id, menu_item_id) values ((st->>'menu_id')::uuid, hid);
+  assert st->'menu_id' = 'null'::jsonb, 'new station has no menu of its own';
+  insert into custom_menus (name_ar, name_en) values ('ستيشن', 'Station menu') returning id into menu;
+  insert into custom_menu_items (menu_id, menu_item_id) values (menu, hid);
+  perform owner_set_station_menu((st->>'id')::uuid, menu);
 
   r := customer_my_menus('01055550001', '0000');
   assert r->>'error' = 'customer_not_found', 'my menus needs the right code';
@@ -422,5 +425,64 @@ begin
   perform set_config('role', 'postgres', true);
   raise notice 'staff pay tests: all passed';
 end $p$;
+
+-- Custom prices, exclusive custom menus, stations choosing a menu.
+do $cp$
+declare uid uuid; pub uuid; reg numeric; menu uuid; smenu uuid; m jsonb; st jsonb; r jsonb; ord uuid := gen_random_uuid(); ord2 uuid := gen_random_uuid(); ord3 uuid := gen_random_uuid(); ttok text; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id, price into pub, reg from menu_items where active and public and available and options = '[]'::jsonb and price > 5 order by sort limit 1;
+
+  insert into custom_menus (name_ar, name_en) values ('خصم', 'Discount') returning id into menu;
+  insert into custom_menu_items (menu_id, menu_item_id, price) values (menu, pub, 1);
+  m := owner_add_member('menu', menu, '01077770001', 'Mona');
+  assert exists (select 1 from jsonb_array_elements(owner_stations_menus()->'menus') x where x->>'id' = menu::text and (x->'prices'->>pub::text)::numeric = 1), 'owner sees the custom price';
+  assert exists (select 1 from jsonb_array_elements(owner_stations_menus()->'menus') x, jsonb_array_elements(x->'members') y where y->>'code' = m->>'code'), 'owner sees the member code';
+
+  r := customer_menus2('01077770001', m->>'code', null);
+  assert (r->>'exclusive')::boolean, 'person with a custom menu sees only it';
+  assert exists (select 1 from jsonb_array_elements(r->'items') x where x->>'id' = pub::text and (x->>'price')::numeric = 1 and (x->>'regular_price')::numeric = reg), 'custom price shown';
+  r := customer_menus2('01077770009', '', null);
+  assert not coalesce((r->>'exclusive')::boolean, false), 'stranger sees the regular menu';
+
+  perform customer_place_order(ord, null, '01077770001', null, '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '');
+  assert (select unit_price from order_items where order_id = ord) = 1, 'member pays the custom price';
+  perform customer_place_order(ord2, null, '01077770009', null, 'X', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 1)), '');
+  assert (select unit_price from order_items where order_id = ord2) = reg, 'stranger pays the regular price';
+
+  -- A place menu adds to the regular menu (not exclusive) and its price applies at that place.
+  select qr_token into ttok from places where kind = 'table' and active limit 1;
+  insert into custom_menu_targets (menu_id, kind) values (menu, 'all_tables');
+  r := customer_menus2('', '', ttok);
+  assert not (r->>'exclusive')::boolean and exists (select 1 from jsonb_array_elements(r->'items') x where x->>'id' = pub::text and (x->>'price')::numeric = 1), 'place menu price, not exclusive';
+  delete from custom_menu_targets where menu_id = menu;
+
+  -- Station picks a menu; members and the station account itself get its prices.
+  insert into custom_menus (name_ar, name_en) values ('ستيشن', 'Desk menu') returning id into smenu;
+  insert into custom_menu_items (menu_id, menu_item_id, price) values (smenu, pub, 2);
+  st := owner_create_station('Desk', smenu);
+  assert (st->>'menu_id')::uuid = smenu, 'station created with a menu';
+  m := owner_add_member('station', (st->>'id')::uuid, '01077770002', '');
+  r := customer_place_order2(ord3, null, '01077770002', m->>'code', '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 1)), '', true);
+  assert (select unit_price from order_items where order_id = ord3) = 2, 'station order at the station price';
+  perform set_config('role', 'postgres', true);
+  assert custom_price(pub, (st->>'account_customer_id')::uuid, null) = 2, 'counter orders on the station account get its price';
+  perform set_config('role', 'authenticated', true);
+  perform owner_set_station_menu((st->>'id')::uuid, null);
+  r := customer_menus2('01077770002', m->>'code', null);
+  assert not (r->>'exclusive')::boolean, 'station on the regular menu';
+
+  perform set_config('role', 'anon', true);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  begin
+    perform owner_set_station_menu((st->>'id')::uuid, smenu);
+    ok := false;
+  exception when others then ok := true; end;
+  assert ok, 'anon cannot set a station menu';
+  perform set_config('role', 'postgres', true);
+  raise notice 'custom price tests: all passed';
+end $cp$;
 
 rollback;

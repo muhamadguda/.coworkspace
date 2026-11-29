@@ -10,7 +10,7 @@ import { Button, Card, Empty, Field, Input, Pill, Sheet, Textarea, Toggle, cx, u
 import { addMyOrder, getIdentity, getMyOrders, setIdentity, setQrPlace, type QrPlace } from "./local";
 import { NotifyButton } from "@/components/NotifyButton";
 
-type Mine = { station: { id: string; name: string } | null; menus: { id: string; name_ar: string; name_en: string; item_ids: string[] }[]; items: MenuItem[] };
+type Mine = { exclusive?: boolean; station: { id: string; name: string } | null; menus: { id: string; name_ar: string; name_en: string; item_ids: string[] }[]; items: MenuItem[] };
 
 export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog: Catalog; place: QrPlace | null; onRefresh: () => void }) {
   const { t, n, money } = useI18n();
@@ -36,16 +36,24 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
       alive = false;
     };
   }, [ordersTick, token]);
+  // Custom-menu items carry the price this person pays; someone with their own custom menu sees only that.
+  const exclusive = !!mine?.exclusive;
   const catalog = useMemo<Catalog>(() => {
-    const extra = (mine?.items ?? []).filter((i) => !publicCatalog.items.some((p) => p.id === i.id));
-    return extra.length ? { ...publicCatalog, items: [...publicCatalog.items, ...extra] } : publicCatalog;
-  }, [publicCatalog, mine]);
+    const own = mine?.items ?? [];
+    if (!own.length) return publicCatalog;
+    const pub = exclusive ? [] : publicCatalog.items.map((p) => own.find((i) => i.id === p.id) ?? p);
+    return { ...publicCatalog, items: [...pub, ...own.filter((i) => !pub.some((p) => p.id === i.id))] };
+  }, [publicCatalog, mine, exclusive]);
 
   const itemsByCat = useMemo(() => {
     const m = new Map<string, MenuItem[]>();
-    for (const it of publicCatalog.items) m.set(it.category_id, [...(m.get(it.category_id) ?? []), it]);
+    if (exclusive) return m;
+    for (const p of publicCatalog.items) {
+      const it = catalog.items.find((i) => i.id === p.id) ?? p;
+      m.set(it.category_id, [...(m.get(it.category_id) ?? []), it]);
+    }
     return m;
-  }, [publicCatalog.items]);
+  }, [publicCatalog.items, catalog.items, exclusive]);
   const cats = catalog.categories.filter((c) => itemsByCat.get(c.id)?.length);
   // Items that sold out while sitting in the cart drop out automatically.
   const cart = rawCart.filter((l) => catalog.items.find((i) => i.id === l.menu_item_id)?.available);

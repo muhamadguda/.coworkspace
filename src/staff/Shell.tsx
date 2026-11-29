@@ -22,14 +22,15 @@ import { InventoryView } from "./views/Inventory";
 import { EventsAdmin } from "./owner/EventsAdmin";
 import { MenuAdmin } from "./owner/MenuAdmin";
 import { StationsAdmin } from "./owner/StationsAdmin";
+import { CustomMenusAdmin } from "./owner/CustomMenusAdmin";
 import { SettingsAdmin } from "./owner/SettingsAdmin";
 import { TeamAdmin } from "./owner/TeamAdmin";
 import { StaffPayAdmin } from "./owner/StaffPayAdmin";
 import { Reports } from "./owner/Reports";
 import { Guide } from "./Guide";
 
-type Tab = "board" | "orders" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "stations" | "events" | "settings" | "team" | "pay" | "reports" | "guide";
-const OWNER_TABS: Tab[] = ["menu", "stations", "events", "settings", "team", "pay", "reports"];
+type Tab = "board" | "orders" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "custommenus" | "stations" | "events" | "settings" | "team" | "pay" | "reports" | "guide";
+const OWNER_TABS: Tab[] = ["menu", "custommenus", "stations", "events", "settings", "team", "pay", "reports"];
 
 export function Shell() {
   const { t } = useI18n();
@@ -54,8 +55,13 @@ export function Shell() {
       setPreset((e as CustomEvent<StartPreset>).detail);
       goto("board");
     };
+    const onGoto = (e: Event) => goto((e as CustomEvent<string>).detail);
     window.addEventListener("dot:start-session", onStart);
-    return () => window.removeEventListener("dot:start-session", onStart);
+    window.addEventListener("dot:goto", onGoto);
+    return () => {
+      window.removeEventListener("dot:start-session", onStart);
+      window.removeEventListener("dot:goto", onGoto);
+    };
   }, [goto]);
 
   const { alerts, muted, mute, unmute } = useAlerts(goto);
@@ -89,6 +95,7 @@ export function Shell() {
     ...(isOwner
       ? ([
           { id: "menu", label: t("s.nav.menu") },
+          { id: "custommenus", label: t("stn.menus") },
           { id: "stations", label: t("stn.nav") },
           { id: "events", label: t("s.nav.events") },
           { id: "settings", label: t("s.nav.settings") },
@@ -147,6 +154,7 @@ export function Shell() {
         {active === "day" && <DayView />}
         {active === "inventory" && <InventoryView />}
         {active === "menu" && <MenuAdmin />}
+        {active === "custommenus" && <CustomMenusAdmin />}
         {active === "stations" && <StationsAdmin />}
         {active === "events" && <EventsAdmin />}
         {active === "settings" && <SettingsAdmin />}
@@ -361,6 +369,7 @@ function TabIcon({ id }: { id: Tab }) {
     day: "M3 7h18v10H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 10v4M18 10v4",
     inventory: "M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8",
     menu: "M5 5h14M5 10h14M5 15h14M5 20h9",
+    custommenus: "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3M4 7h2M4 11h2",
     stations: "M3 5h18v11H3zM8 20h8M12 16v4",
     events: "M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z",
     settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.5-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4L10.6 6a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7.5 7.5 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.5z",
