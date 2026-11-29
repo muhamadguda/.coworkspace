@@ -111,7 +111,8 @@ begin
   -- Open-ended booking holds the room and says so.
   r := customer_book2('01099990009', 'Open', room, (select id from room_modes where active and not staff_only and place_scope <> 'area' order by sort limit 1), now() + interval '3 days', 60, true, null, '');
   assert (select open_ended and duration_minutes = 720 from bookings where id = (r->>'booking_id')::uuid), 'open-ended booking stored';
-  -- Staff-only modes (PlayStation) can't be booked by customers.
+  -- Staff-only modes (PlayStation) can't be booked by customers. (Seed runs after migrations, so mark it here.)
+  update room_modes set staff_only = true where name_en ilike '%playstation%';
   ok := false;
   begin
     perform customer_book2('01099990010', 'PS', room, (select id from room_modes where staff_only limit 1), now() + interval '4 days', 60, false, null, '');
