@@ -3,17 +3,23 @@
 -- Target has an open bill: orders and payments join it and the old bill is removed.
 -- A running room follows the bill: if the old customer was the booker, the new one becomes the booker.
 -- Refused when that would put one customer in two running rooms.
+-- Entry point is now staff_op7.
 
-create or replace function public.staff_op6(op jsonb) returns jsonb
+create or replace function public.staff_op7(op jsonb) returns jsonb
 language plpgsql volatile security definer set search_path = public, extensions as $$
 declare
   v_type text := op->>'type';
   v_uid uuid := auth.uid();
   p jsonb := coalesce(op->'payload', '{}'::jsonb);
   v_src public.bills; v_dst public.bills; v_to uuid; v_from uuid;
-  v_src_live boolean; v_dst_live boolean; v_booker boolean;
+  v_res jsonb; v_src_live boolean; v_dst_live boolean; v_booker boolean;
 begin
   if v_type is distinct from 'move_bill_to_customer' then
+    -- staff_op6 (shifts) may land before or after this; use it when it is there.
+    if to_regprocedure('public.staff_op6(jsonb)') is not null then
+      execute 'select public.staff_op6($1)' into v_res using op;
+      return v_res;
+    end if;
     return public.staff_op5(op);
   end if;
   if not exists (select 1 from public.staff_profiles where user_id = v_uid and active) then raise exception 'not_staff'; end if;
@@ -57,5 +63,5 @@ begin
     p || jsonb_build_object('from', v_from, 'to', v_to, 'merged_into', v_dst.id, 'booker', v_booker));
   return jsonb_build_object('ok', true, 'bill_id', coalesce(v_dst.id, v_src.id));
 end $$;
-revoke execute on function public.staff_op6(jsonb) from public, anon;
-grant execute on function public.staff_op6(jsonb) to authenticated;
+revoke execute on function public.staff_op7(jsonb) from public, anon;
+grant execute on function public.staff_op7(jsonb) to authenticated;

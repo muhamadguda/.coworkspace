@@ -356,29 +356,29 @@ begin
   perform set_config('role', 'authenticated', true);
   select id into room from places p where kind = 'room' and active and not exists (select 1 from room_sessions s where s.place_id = p.id and s.status = 'active') order by sort limit 1;
   select id into mode from room_modes where active order by sort limit 1;
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', a, 'phone', '01055550001')));
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', b, 'phone', '01055550002')));
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01055550003')));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', a, 'phone', '01055550001')));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', b, 'phone', '01055550002')));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01055550003')));
 
   -- A books a running room; the bill (and the booking) goes to B, who has no bill.
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', sess, 'place_id', room, 'customer_id', a, 'bill_id', ba, 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', sess, 'place_id', room, 'customer_id', a, 'bill_id', ba, 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
   assert (select customer_id from bills where id = ba) = b, 'bill changed hands';
   assert (select booker_customer_id from room_sessions where id = sess) = b, 'booker follows the bill';
   assert (select session_id from bills where id = ba) = sess, 'bill stays in the room';
 
   -- C has a counter bill; moving C's bill to B merges it into B's room bill.
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bc, 'customer_id', c)));
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bc, 'customer_id', b)));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bc, 'customer_id', c)));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bc, 'customer_id', b)));
   assert not exists (select 1 from bills where id = bc), 'merged bill is gone';
   assert (select count(*) from bills where customer_id = b and status = 'open') = 1, 'one open bill for B';
 
   -- A (no longer the booker) opens a new bill; it merges into B's room bill.
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bb, 'customer_id', a)));
-  perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bb, 'customer_id', b)));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bb, 'customer_id', a)));
+  perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bb, 'customer_id', b)));
   assert (select count(*) from bills where customer_id = b and status = 'open') = 1, 'non-booker merges fine';
   begin
-    perform staff_op6(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
+    perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
     ok := false;
   exception when others then ok := sqlerrm = 'same_customer'; end;
   assert ok, 'same customer refused';
