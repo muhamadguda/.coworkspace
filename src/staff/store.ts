@@ -221,7 +221,7 @@ async function flush() {
       if (!next) break;
       const { state: _s, sentAt: _a, by: _b, ...op } = next;
       try {
-        await rpc("staff_op7", { op });
+        await sendOp(op);
         set({ queue: state.queue.map((q) => (q.id === next.id ? { ...q, state: "sent" as const, sentAt: Date.now() } : q)), online: true });
       } catch (e) {
         if (isAuthError(e) && errorCode(e) !== "bad_owner_credentials") {
@@ -249,6 +249,21 @@ export function dismissFailed(i: number) {
   set({ failed: state.failed.filter((_, idx) => idx !== i) }, false);
 }
 
+// Entry point is staff_op8 (vouchers). Until its migration is applied, fall back to staff_op7.
+let opFn = "staff_op8";
+async function sendOp(op: unknown) {
+  try {
+    return await rpc(opFn, { op });
+  } catch (e) {
+    const code = (e as { code?: string })?.code;
+    if (opFn === "staff_op8" && code === "PGRST202") {
+      opFn = "staff_op7";
+      return rpc(opFn, { op });
+    }
+    throw e;
+  }
+}
+
 // ---------------------------------------------------------------- actions
 let clockOffset = 0;
 /** Now, on the server's clock (falls back to the device clock until the first snapshot). */
@@ -268,6 +283,6 @@ export function dispatch(type: OpType, payload: Record<string, unknown>): string
 export async function dispatchOnline(type: OpType, payload: Record<string, unknown>, override?: { phone: string; password: string }) {
   if (state.queue.some((q) => q.state === "pending")) await flush();
   const op = { id: uuid(), type, at: serverNow().toISOString(), payload, override };
-  await rpc("staff_op7", { op });
+  await sendOp(op);
   await refresh();
 }

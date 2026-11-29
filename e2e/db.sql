@@ -517,4 +517,80 @@ begin
   raise notice 'station limit tests: all passed';
 end $l$;
 
+-- Vouchers, recipes, station statements, expenses.
+do $v$
+declare uid uuid; pub uuid; reg numeric; sub numeric; half numeric; ord uuid := gen_random_uuid(); bid uuid := gen_random_uuid(); r jsonb; ok boolean;
+  ing uuid; st jsonb; m jsonb; ord2 uuid := gen_random_uuid(); ord3 uuid := gen_random_uuid();
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id, price into pub, reg from menu_items where active and public and available and options = '[]'::jsonb and price > 5 and not track_stock order by sort limit 1;
+
+  -- Voucher: 50% once, applied at checkout by the server.
+  insert into vouchers (code, kind, value, max_uses) values ('HALF-E2E', 'percent', 50, 1);
+  assert (staff_check_voucher('half-e2e')->>'kind') = 'percent', 'voucher lookup ignores case';
+  perform customer_place_order2(ord, null, '01099990001', null, '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
+  perform staff_op8(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord, 'bill_id', bid)));
+  select bill_id into bid from orders where id = ord;
+  -- Earlier blocks may leave price rules in place; pay half of what the server says the bill is.
+  perform set_config('role', 'postgres', true);
+  sub := public.money(bill_items_total(bid) + (select room_fee_share from bills where id = bid));
+  half := public.money(sub / 2);
+  perform set_config('role', 'authenticated', true);
+  perform staff_op8(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object(
+    'bill_id', bid, 'voucher_code', 'HALF-E2E', 'pay_later', 0,
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', sub - half)))));
+  assert (select discount_amount from bills where id = bid) = half and (select status from bills where id = bid) = 'closed', 'voucher took half off';
+  assert (select uses from vouchers where code = 'HALF-E2E') = 1 and exists (select 1 from voucher_uses where bill_id = bid), 'voucher use counted';
+  begin
+    perform staff_check_voucher('HALF-E2E');
+    ok := false;
+  exception when others then ok := sqlerrm = 'voucher_used_up'; end;
+  assert ok, 'used-up voucher refused';
+
+  -- Recipe: 4 g a cup, 10 g on hand. Two cups leave 2 g, so the item sells out; a restock brings it back.
+  insert into ingredients (name, unit) values ('E2E beans', 'g') returning id into ing;
+  perform staff_ingredient_adjust(ing, 'count', 10, '');
+  insert into recipe_lines (menu_item_id, ingredient_id, qty) values (pub, ing, 4);
+  assert (select available from menu_items where id = pub), 'enough beans: still on';
+  perform customer_place_order2(ord2, null, '01099990002', null, '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
+  perform staff_op8(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord2, 'bill_id', gen_random_uuid())));
+  assert (select qty from ingredients where id = ing) = 2, 'sale took the recipe off';
+  assert not (select available from menu_items where id = pub), 'item sold out when beans cannot cover one more';
+  perform staff_ingredient_adjust(ing, 'restock', 10, '');
+  assert (select available from menu_items where id = pub), 'restock brought it back';
+  perform staff_op8(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', ord2, 'reason', 'e2e')));
+  assert (select qty from ingredients where id = ing) = 20, 'cancel gave the beans back';
+  delete from recipe_lines where ingredient_id = ing;
+
+  -- Station statement lists what members ordered this month.
+  st := owner_create_station('Statement desk');
+  m := owner_add_member('station', (st->>'id')::uuid, '01099990003', 'Mona');
+  perform customer_place_order2(ord3, null, '01099990003', m->>'code', '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 1)), '', true);
+  perform staff_op8(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord3, 'bill_id', gen_random_uuid())));
+  r := owner_station_statement((st->>'id')::uuid, current_date);
+  assert jsonb_array_length(r->'lines') = 1, format('statement has the line: %s / order %s', r, (select to_jsonb(o) from orders o where id = ord3));
+  assert r->'lines'->0->>'who' = (select coalesce(nullif(name, ''), phone) from customers where id = (m->>'customer_id')::uuid), format('statement names the member: %s', r->'lines');
+
+  -- Expenses are owner-only.
+  insert into expenses (business_day, category, amount) values (current_date, 'rent', 100);
+
+  perform set_config('role', 'anon', true);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  begin
+    perform owner_station_statement((st->>'id')::uuid, current_date);
+    ok := false;
+  exception when others then ok := true; end;
+  assert ok, 'anon cannot read a statement';
+  begin
+    perform staff_check_voucher('HALF-E2E');
+    ok := false;
+  exception when others then ok := true; end;
+  assert ok, 'anon cannot look up vouchers';
+  assert (select count(*) from expenses) = 0, 'anon sees no expenses';
+  perform set_config('role', 'postgres', true);
+  raise notice 'voucher/recipe/statement tests: all passed';
+end $v$;
+
 rollback;

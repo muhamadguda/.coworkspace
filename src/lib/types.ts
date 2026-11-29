@@ -250,6 +250,9 @@ export type Snapshot = {
   staff_calls?: StaffCall[];
 };
 
+export type ExpenseCategory = "rent" | "salaries" | "utilities" | "internet" | "supplies" | "maintenance" | "marketing" | "other";
+export type Expense = { id: string; business_day: string; category: ExpenseCategory; amount: number; method: "cash" | "instapay" | "vodafone" | "bank" | "other"; note: string; created_at: string };
+
 export type StaffCall = { id: string; place_id: string; reason: "help" | "water" | "bill"; created_at: string; handled_at: string | null; handled_by: string | null };
 
 export type PublicEvent = {

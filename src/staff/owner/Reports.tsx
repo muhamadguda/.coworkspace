@@ -8,6 +8,14 @@ import { Button, Card, Empty, Field, Input, SectionTitle, Segmented, Spinner, cx
 import { useSnap } from "../hooks";
 import { NavSection, SectionNav } from "../SectionNav";
 import { TodayCard } from "./TodayCard";
+import { EXPENSE_CATEGORIES, catKey } from "./ExpensesAdmin";
+import type { Expense } from "@/lib/types";
+
+/** Expenses in the range (owner only; RLS checks it). */
+async function loadExpenses(f: string, tt: string): Promise<Expense[]> {
+  const { data } = await supabase().from("expenses").select("*").gte("business_day", f).lte("business_day", tt);
+  return ((data as Expense[]) ?? []).map((r) => ({ ...r, amount: Number(r.amount) }));
+}
 
 type Report = {
   from: string; to: string;
@@ -68,6 +76,7 @@ export function Reports() {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [data, setData] = useState<Report | null>(null);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,7 +84,9 @@ export function Reports() {
     setBusy(true);
     setError(null);
     try {
-      setData(await rpc<Report>("owner_report", { p_from: f, p_to: tt }));
+      const [rep, ex] = await Promise.all([rpc<Report>("owner_report", { p_from: f, p_to: tt }), loadExpenses(f, tt)]);
+      setData(rep);
+      setExpenses(ex);
     } catch (e) {
       setError(errText(errorCode(e)));
     } finally {
@@ -97,6 +108,7 @@ export function Reports() {
 
   useEffect(() => {
     rpc<Report>("owner_report", { p_from: today, p_to: today }).then(setData).catch((e) => setError(errText(errorCode(e))));
+    void loadExpenses(today, today).then(setExpenses).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -124,10 +136,19 @@ export function Reports() {
       { title: t("rp.cashDays"), head: ["day", "opening", "expected", "counted"], rows: data.cash_days.map((r) => [r.business_day, r.opening_float, r.expected_cash, r.closing_counted]) },
       { title: t("rp.cashOuts"), head: ["day", "reason", "by", "amount"], rows: data.cash_outs.map((r) => [r.day, r.reason, r.by, r.amount]) },
       { title: t("rp.cancellations"), head: ["at", "reason", "by", "amount"], rows: data.cancellations.map((r) => [r.at, r.reason, r.by, r.amount]) },
+      { title: t("rp.profit"), head: ["metric", "EGP"], rows: [
+        [t("rp.revenue"), data.bills.total], [t("rp.expenses"), expTotal], [t("rp.cashOuts"), cashOutTotal], [t("rp.profit"), profit],
+        ...expByCat.map((x) => [t(catKey(x.c)), x.sum]),
+      ] },
+      { title: t("rp.expenses"), head: ["day", "category", "method", "note", "amount"], rows: expenses.map((e) => [e.business_day, t(catKey(e.category)), e.method, e.note, e.amount]) },
       { title: t("rp.voided"), head: ["at", "item", "qty", "reason", "by", "amount"], rows: (data.voided_items ?? []).map((r) => [r.at, nmx(r), r.qty, r.reason, r.by, r.amount]) },
     ]);
   }
 
+  const expTotal = round2(expenses.reduce((a, e) => a + e.amount, 0));
+  const expByCat = EXPENSE_CATEGORIES.map((c) => ({ c, sum: round2(expenses.filter((e) => e.category === c).reduce((a, e) => a + e.amount, 0)) })).filter((x) => x.sum > 0);
+  const cashOutTotal = round2((data?.cash_outs ?? []).reduce((a, c) => a + Number(c.amount), 0));
+  const profit = round2((data?.bills.total ?? 0) - expTotal - cashOutTotal);
   const m = data?.payments_by_method ?? {};
   const collected = round2((m.cash ?? 0) + (m.instapay ?? 0) + (m.vf_cash ?? 0));
   const maxDay = Math.max(1, ...(data?.by_day.map((d) => d.total) ?? [1]));
@@ -171,6 +192,20 @@ export function Reports() {
             <Kpi label={t("rp.discounts")} value={money(data.bills.discounts)} />
             <Kpi label={t("rp.payLater")} value={money(data.bills.pay_later)} sub={`${t("rp.debtCollected")} ${money(data.debt_collected)}`} />
           </div>
+
+          <Card className="p-4 grid gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-semibold">{t("rp.profit")}</h3>
+              <span className={cx("num text-2xl font-bold", profit < 0 ? "text-busy" : "text-free")}>{money(profit)}</span>
+            </div>
+            <table className="w-full text-sm"><tbody className="divide-y-2 divide-line">
+              <Tr cells={[t("rp.revenue"), money(data.bills.total)]} />
+              {expByCat.map((x) => <Tr key={x.c} cells={[t(catKey(x.c)), `−${money(x.sum)}`]} />)}
+              {cashOutTotal > 0 ? <Tr cells={[t("rp.cashOuts"), `−${money(cashOutTotal)}`]} /> : null}
+              <Tr strong cells={[t("rp.profit"), money(profit)]} />
+            </tbody></table>
+            <p className="text-xs text-muted">{t("rp.profitHint")}</p>
+          </Card>
 
           {data.by_day.length > 1 ? (
             <Card className="p-4 grid gap-2">
