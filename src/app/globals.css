@@ -160,8 +160,16 @@ input[type="number"] { -moz-appearance: textfield; }
 [data-reveal="pending"] { opacity: 0; transform: translateY(32px); }
 [data-reveal="shown"] { opacity: 1; transform: none; transition: opacity 0.8s ease, transform 0.8s cubic-bezier(0.2, 0.7, 0.1, 1); }
 
+@keyframes pill-float {
+  50% { transform: translateY(-8px); }
+}
+.pill-float { animation: pill-float 7s ease-in-out infinite; }
+.font-poster { font-family: var(--font-poster), var(--font-plex-ar), sans-serif; }
+.font-script { font-family: var(--font-messiri), serif; }
+.day-page :focus-visible { outline: 3px solid #e2a23a; outline-offset: 3px; }
+
 @media (prefers-reduced-motion: reduce) {
-  .landing-rise, .word-in, .marquee, .ripple, .live-pulse { animation: none !important; }
+  .landing-rise, .word-in, .marquee, .ripple, .live-pulse, .pill-float { animation: none !important; }
   [data-reveal="pending"] { opacity: 1; transform: none; }
 }
 

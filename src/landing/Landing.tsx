@@ -1,32 +1,110 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { useI18n } from "@/lib/i18n";
 import { rpc } from "@/lib/supabase";
 import type { Catalog } from "@/lib/types";
 import type { DictKey } from "@/lib/dict";
 import { LangSwitch, Logo, cx } from "@/components/ui";
-import type { DioramaInput } from "./Diorama";
 import { VENUE } from "./config";
 import { SampleEvents } from "./SampleEvents";
 
-// three.js loads after the page is interactive; the story reads fine before it arrives.
-const Diorama = dynamic(() => import("./Diorama").then((m) => m.Diorama), { ssr: false });
+// Photographic stand-ins. None of these were shot at dots. Credits stay on the picture.
+const U = "https://upload.wikimedia.org/wikipedia/commons/thumb";
+const WIKI = "https://commons.wikimedia.org/wiki/File:";
+const FRAMES = [
+  {
+    n: 1,
+    title: "l.s1",
+    body: "l.s1b",
+    when: "l.t1",
+    img: `${U}/d/df/Manual_drip_%28pour-over%29_coffee.jpg/960px-Manual_drip_%28pour-over%29_coffee.jpg`,
+    alt: ["قهوة بتنزل في كنكة زجاج.", "Coffee dripping through a pour-over into a glass carafe."],
+    by: "Kim Sanso",
+    lic: "CC0",
+    page: `${WIKI}Manual_drip_(pour-over)_coffee.jpg`,
+  },
+  {
+    n: 2,
+    title: "l.s2",
+    body: "l.s2b",
+    when: "l.t2",
+    img: `${U}/d/d3/Conference_room_of_hatena_inc.jpg/960px-Conference_room_of_hatena_inc.jpg`,
+    alt: ["أوضة اجتماعات وفيها ترابيزة.", "A meeting room with a long table."],
+    by: "Yusuke Kawasaki",
+    lic: "CC BY 2.0",
+    page: `${WIKI}Conference_room_of_hatena_inc.jpg`,
+  },
+  {
+    n: 3,
+    title: "l.s3",
+    body: "l.s3b",
+    when: "l.t3",
+    img: `${U}/6/67/Busy_people_at_a_coffee_shop_%28Unsplash%29.jpg/960px-Busy_people_at_a_coffee_shop_%28Unsplash%29.jpg`,
+    alt: ["ناس قاعدة في كافيه.", "People sitting in a coffee shop."],
+    by: "Tim Gouw",
+    lic: "CC0",
+    page: `${WIKI}Busy_people_at_a_coffee_shop_(Unsplash).jpg`,
+  },
+  {
+    n: 4,
+    title: "l.s4",
+    body: "l.s4b",
+    when: "l.t4",
+    img: `${U}/5/52/Nukata_Center_training_room_ac.jpg/960px-Nukata_Center_training_room_ac.jpg`,
+    alt: ["قاعة فيها كراسي وبورد.", "A room of chairs facing a board."],
+    by: "Asturio Cantabrio",
+    lic: "CC BY-SA 4.0",
+    page: `${WIKI}Nukata_Center_training_room_ac.jpg`,
+  },
+  {
+    n: 5,
+    title: "l.s5",
+    body: "l.s5b",
+    when: "l.t5",
+    img: `${U}/9/93/Working_Late_%28Unsplash%29.jpg/960px-Working_Late_%28Unsplash%29.jpg`,
+    alt: ["شخص قاعد في الضلمة بالليل.", "Someone sitting in a dark room at night."],
+    by: "Muhammad Raufan Yusup",
+    lic: "CC0",
+    page: `${WIKI}Working_Late_(Unsplash).jpg`,
+  },
+  {
+    n: 6,
+    title: "l.s6",
+    body: "l.s6b",
+    when: "l.t6",
+    img: `${U}/8/82/Art_Studio_of_Bruce_Black.jpg/960px-Art_Studio_of_Bruce_Black.jpg`,
+    alt: ["ركن رسم فيه ألوان وورق.", "A painting corner with paper and colour."],
+    by: "Bruce Black",
+    lic: "CC BY-SA 4.0",
+    page: `${WIKI}Art_Studio_of_Bruce_Black.jpg`,
+  },
+] as const;
 
-// The page is one day at dots. Scrolling (or dragging along the timeline) moves the clock
-// from morning to late night: the sun crosses a 3D model of the place, shadows move, the spaces
-// light up at night, and the word on screen changes with the hour.
-const TEAL = "#173a39";
-const NIGHT = "#081716";
-const SAGE = "#eaf0ea";
-const MUSTARD = "#d9a21b";
-const SCENES = [1, 2, 3, 4, 5, 6] as const;
+const CUP = `${U}/6/66/Aromas_Latte_art%2C_Noosa_Heads%2C_Queensland.jpg/960px-Aromas_Latte_art%2C_Noosa_Heads%2C_Queensland.jpg`;
+const CUP_PAGE = `${WIKI}Aromas_Latte_art,_Noosa_Heads,_Queensland.jpg`;
+
+const ESPRESSO = "#140e0b";
+const CREAM = "#f3ece3";
+const INK = "#1c120c";
+const LAMP = "#e2a23a";
+const CLAY = "#c4622d";
+
+const OFFERS = [
+  { id: "sp-work", name: "l.spWork", body: "l.spWorkB" },
+  { id: "sp-lecture", name: "l.spLecture", body: "l.spLectureB" },
+  { id: "sp-meeting", name: "l.spMeeting", body: "l.spMeetingB" },
+] as const;
+
+const gutter = { paddingInline: "max(20px, env(safe-area-inset-left, 0px))" } as const;
+
+type FrameKey = (typeof FRAMES)[number]["title"];
 
 export function Landing({ menuQr }: { menuQr?: string }) {
+  const { t } = useI18n();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [scene, setScene] = useState(0);
   useEffect(() => {
-    // Old QR links (/?t=…) and notification links (/?tab=…) belong to the menu.
     const q = new URLSearchParams(location.search);
     if (q.has("t") || q.has("tab")) {
       location.replace(`/menu${location.search}`);
@@ -36,9 +114,11 @@ export function Landing({ menuQr }: { menuQr?: string }) {
   }, []);
 
   return (
-    <div style={{ background: NIGHT, color: SAGE, overflowX: "clip" }}>
-      <Day catalog={catalog} />
-      <Doors />
+    <div className="day-page font-poster" style={{ background: ESPRESSO, color: CREAM, overflowX: "clip" }}>
+      <a href="#spaces" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:start-3 focus:z-[80] focus:bg-[#e2a23a] focus:px-4 focus:py-2 focus:font-bold focus:text-[#1c120c]">{t("l.skip")}</a>
+      <Nav />
+      <Story scene={scene} setScene={setScene} />
+      <Strip />
       <Floor catalog={catalog} />
       <Board menuQr={menuQr} />
       <SampleEvents />
@@ -48,31 +128,65 @@ export function Landing({ menuQr }: { menuQr?: string }) {
   );
 }
 
-const gutter = { paddingInline: "max(20px, env(safe-area-inset-left, 0px))" } as const;
+function Nav() {
+  const { t, lang } = useI18n();
+  const [clock, setClock] = useState("");
+  useEffect(() => {
+    const locale = lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+    const fmt = new Intl.DateTimeFormat(locale, { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit" });
+    const tick = () => setClock(fmt.format(new Date()));
+    tick();
+    const id = setInterval(tick, 30_000);
+    return () => clearInterval(id);
+  }, [lang]);
+  return (
+    <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10" style={{ background: "rgba(20,14,11,0.92)", backdropFilter: "blur(10px)", paddingTop: "env(safe-area-inset-top, 0px)" }}>
+      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6">
+        <a href="#top" className="shrink-0" aria-label="dots"><Logo ink={CREAM} className="h-8" /></a>
+        <nav className="ms-2 hidden items-center gap-4 text-sm font-semibold md:flex">
+          <a href="/menu" className="opacity-80 hover:opacity-100">{t("c.nav.menu")}</a>
+          <a href="/events" className="opacity-80 hover:opacity-100">{t("ev.title")}</a>
+          <a href="#spaces" className="opacity-80 hover:opacity-100">{t("l.spacesZone")}</a>
+        </nav>
+        <div className="ms-auto flex items-center gap-2 sm:gap-3">
+          <a href={CUP_PAGE} target="_blank" rel="noreferrer" className="relative hidden size-9 overflow-hidden rounded-full border border-white/30 sm:block" title="Kgbo · CC BY-SA 4.0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={CUP} alt="" width={36} height={36} className="size-full object-cover" />
+          </a>
+          <span className="hidden items-center gap-2 text-xs font-semibold sm:inline-flex">
+            <span className="live-pulse size-1.5 rounded-full" style={{ background: LAMP }} />
+            <span className="num">{clock}</span>
+            <span className="opacity-70">{t("l.openLate")}</span>
+          </span>
+          <span className="num text-xs font-semibold sm:hidden">{clock}</span>
+          <a href="/menu?tab=book" className="inline-flex h-9 items-center px-3 text-sm font-bold sm:h-10 sm:px-4" style={{ background: LAMP, color: INK }}>{t("l.book")}</a>
+          <LangSwitch className="!h-9 !rounded-[2px] !border-white/30 !bg-transparent !text-current" />
+        </div>
+      </div>
+    </header>
+  );
+}
 
-// ---------------------------------------------------------------- the day (scroll story over the 3D model)
-function Day({ catalog }: { catalog: Catalog | null }) {
-  const { t, dir } = useI18n();
+function Story({ scene, setScene }: { scene: number; setScene: (n: number) => void }) {
+  const { t, dir, lang } = useI18n();
   const section = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
-  const input = useRef<DioramaInput>({ progress: 0, busy: [] });
-  const [p, setP] = useState(0);
+  const bar = useRef<HTMLSpanElement>(null);
   const dragging = useRef(false);
-
-  useEffect(() => {
-    input.current.busy = (catalog?.places ?? []).filter((x) => x.kind === "room").map((x) => !!x.busy);
-  }, [catalog]);
 
   useEffect(() => {
     let raf = 0;
     const read = () => {
       raf = 0;
       const el = section.current;
-      if (!el) return;
+      if (!el || getComputedStyle(el).display === "none") return;
       const span = el.offsetHeight - window.innerHeight;
       const q = Math.min(1, Math.max(0, -el.getBoundingClientRect().top / Math.max(1, span)));
-      input.current.progress = q;
-      setP(q);
+      const next = Math.min(FRAMES.length - 1, Math.floor(q * FRAMES.length));
+      if (bar.current) bar.current.style.width = `${q * 100}%`;
+      track.current?.setAttribute("aria-valuenow", String(Math.round(q * 100)));
+      track.current?.setAttribute("aria-valuetext", t(FRAMES[next].when));
+      setScene(next);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(read);
@@ -85,9 +199,9 @@ function Day({ catalog }: { catalog: Catalog | null }) {
       window.removeEventListener("resize", onScroll);
       cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [setScene, t]);
 
-  const scrollTo = useCallback((q: number, smooth = false) => {
+  const jump = useCallback((q: number, smooth: boolean) => {
     const el = section.current;
     if (!el) return;
     const top = el.getBoundingClientRect().top + window.scrollY;
@@ -99,133 +213,135 @@ function Day({ catalog }: { catalog: Catalog | null }) {
     if (!r) return;
     let q = (clientX - r.left) / r.width;
     if (dir === "rtl") q = 1 - q;
-    scrollTo(q);
+    jump(q, false);
   };
 
-  const scene = Math.min(5, Math.floor(p * 6));
-  const n = SCENES[scene];
-  const dark = p > 0.52;
-  const fg = dark ? SAGE : TEAL;
-  const minutes = Math.round((9 + p * 18) * 60); // 09:00 → 03:00
-  const clock = `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(Math.floor((minutes % 60) / 15) * 15).padStart(2, "0")}`;
+  const frame = FRAMES[scene];
+  const say = (key: FrameKey | (typeof FRAMES)[number]["body"] | (typeof FRAMES)[number]["when"]) => t(key as DictKey);
 
   return (
-    <section ref={section} className="relative h-[560vh]" aria-label={t("l.dayTitle")}>
-      <div className="sticky top-0 h-dvh overflow-hidden select-none" style={{ background: dark ? NIGHT : "#dfe9e1" }}>
-        <Diorama input={input} className="absolute inset-0" />
-
-        {/* top bar */}
-        <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-3 py-4 pointer-events-none" style={{ ...gutter, paddingTop: "max(16px, env(safe-area-inset-top, 0px))", color: fg }}>
-          <Logo ink={fg} className="h-9" />
-          <div className="flex items-center gap-2 pointer-events-auto">
-            <a href="/menu" className="h-9 px-4 inline-flex items-center rounded-full border-2 text-sm font-semibold border-current">{t("c.nav.menu")}</a>
-            <LangSwitch className="!bg-transparent !text-current !border-current !rounded-full" />
+    <>
+      <section ref={section} id="top" className="relative h-[460vh] motion-reduce:hidden" aria-label={t("l.dayTitle")}>
+        <div className="sticky top-0 flex h-dvh flex-col pt-16" style={{ background: ESPRESSO }}>
+          <div className="grid min-h-0 flex-1 items-end gap-5 px-5 pb-1 sm:px-8 md:grid-cols-[1.05fr_0.95fr] md:items-center">
+            <div className="grid content-end gap-3 md:content-center md:pb-10">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-70">
+                <span className="num">{String(frame.n).padStart(2, "0")}</span>
+                <span className="mx-2 opacity-40">/</span>
+                {say(frame.when)}
+                <span className="mx-2 opacity-40">·</span>
+                {t("l.dayTitle")}
+              </p>
+              <h1 className="font-poster text-[clamp(56px,9vw,120px)] font-black leading-[0.92] tracking-tight">
+                <span key={frame.n} className="word-in">{say(frame.title)}</span>
+              </h1>
+              <p key={`b${frame.n}`} className="font-script word-in max-w-[30ch] text-xl leading-snug sm:text-2xl" style={{ color: LAMP, animationDelay: "70ms" }}>
+                {say(frame.body)}
+              </p>
+            </div>
+            <figure className="relative mx-auto aspect-[4/5] w-full max-h-[42vh] max-w-[520px] overflow-hidden md:max-h-[64vh]">
+              {FRAMES.map((f, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={f.n}
+                  src={f.img}
+                  alt={i === scene ? f.alt[lang === "ar" ? 0 : 1] : ""}
+                  width={960}
+                  height={1280}
+                  decoding="async"
+                  loading={i < 2 ? "eager" : "lazy"}
+                  fetchPriority={i === 0 ? "high" : "low"}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 size-full object-cover transition-opacity duration-700 motion-reduce:transition-none"
+                  style={{ opacity: i === scene ? 1 : 0 }}
+                />
+              ))}
+              <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-3 text-[10px]" dir="ltr">
+                <a href={frame.page} target="_blank" rel="noreferrer" className="opacity-80 hover:opacity-100">Photo: {frame.by} · {frame.lic}</a>
+              </figcaption>
+            </figure>
+          </div>
+          <div className="px-5 pt-2 sm:px-8" style={{ paddingBottom: "max(10px, env(safe-area-inset-bottom))" }}>
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.22em] opacity-60">{scene === 0 ? t("l.dragHint") : say(frame.when)}</p>
+            <div
+              ref={track}
+              role="slider"
+              tabIndex={0}
+              aria-label={t("l.dayTitle")}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round((scene / Math.max(1, FRAMES.length - 1)) * 100)}
+              aria-valuetext={say(frame.when)}
+              className="relative h-8 cursor-grab touch-none active:cursor-grabbing"
+              onPointerDown={(e) => {
+                dragging.current = true;
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                scrub(e.clientX);
+              }}
+              onPointerMove={(e) => dragging.current && scrub(e.clientX)}
+              onPointerUp={() => (dragging.current = false)}
+              onPointerCancel={() => (dragging.current = false)}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+                e.preventDefault();
+                if (e.key === "Home") return jump(0.02, true);
+                if (e.key === "End") return jump(0.98, true);
+                const fwd = (e.key === "ArrowRight") !== (dir === "rtl");
+                const next = Math.min(FRAMES.length - 1, Math.max(0, scene + (fwd ? 1 : -1)));
+                jump((next + 0.12) / FRAMES.length, true);
+              }}
+            >
+              <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-white/30" />
+              <span ref={bar} className="absolute start-0 top-1/2 h-px w-0 -translate-y-1/2" style={{ background: LAMP }} />
+            </div>
+            <div className="grid grid-cols-6 text-[10px] font-semibold leading-tight sm:text-xs">
+              {FRAMES.map((f, i) => (
+                <button key={f.n} type="button" onClick={() => jump((i + 0.12) / FRAMES.length, true)} className={cx("py-1 text-center", i === scene ? "text-[#e2a23a]" : "opacity-60 hover:opacity-100")}>
+                  {say(f.when)}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
+      </section>
 
-        {/* the word + the clock, over the sky */}
-        <div className="absolute inset-x-0 top-[12%] flex flex-wrap items-start justify-between gap-6 pointer-events-none" style={{ ...gutter, color: fg }}>
-          <div className="grid gap-2 max-w-[min(92vw,900px)]">
-            <span className="text-xs sm:text-sm font-semibold uppercase tracking-[0.3em] opacity-70">{t("l.dayTitle")}</span>
-            <h1 className="font-display font-bold leading-[0.82] tracking-tight text-[clamp(84px,17vw,260px)]">
-              <span key={n} className="word-in">{t(`l.s${n}` as DictKey)}</span>
-            </h1>
-            <p key={`b${n}`} className="word-in max-w-[32ch] text-lg sm:text-2xl leading-snug font-medium" style={{ animationDelay: "90ms", textShadow: dark ? "0 1px 12px rgba(0,0,0,.6)" : "0 1px 12px rgba(255,255,255,.5)" }}>
-              {t(`l.s${n}b` as DictKey)}
-            </p>
-          </div>
-          <div className="text-end hidden sm:block">
-            <div className="num font-semibold leading-none tracking-tight text-[clamp(40px,7vw,104px)]">{clock}</div>
-            <div className="text-xs font-semibold uppercase tracking-[0.3em] opacity-70">{t(`l.t${n}` as DictKey)}</div>
-          </div>
-        </div>
-
-        {/* timeline scrubber, over the floor */}
-        <div className="absolute inset-x-0 bottom-0 pt-10 pb-[max(18px,env(safe-area-inset-bottom,0px))]" style={{ ...gutter, background: `linear-gradient(to top, ${NIGHT}e6, transparent)`, color: SAGE }}>
-          <div className="flex items-center justify-between gap-4 mb-3">
-            <span className="num text-2xl font-semibold sm:hidden">{clock}</span>
-            <span className="text-xs font-semibold uppercase tracking-[0.25em] opacity-70">{p < 0.02 ? `↓ ${t("l.dragHint")}` : t(`l.t${n}` as DictKey)}</span>
-          </div>
-          <div
-            ref={track}
-            role="slider"
-            tabIndex={0}
-            aria-label={t("l.dayTitle")}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(p * 100)}
-            aria-valuetext={clock}
-            className="relative h-10 cursor-grab active:cursor-grabbing touch-none"
-            onPointerDown={(e) => {
-              dragging.current = true;
-              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-              scrub(e.clientX);
-            }}
-            onPointerMove={(e) => dragging.current && scrub(e.clientX)}
-            onPointerUp={() => (dragging.current = false)}
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-              e.preventDefault();
-              const fwd = (e.key === "ArrowRight") !== (dir === "rtl");
-              scrollTo(Math.min(1, Math.max(0, (scene + (fwd ? 1 : -1)) / 6 + 0.02)), true);
-            }}
-          >
-            <span className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full" style={{ background: `${SAGE}33` }} />
-            <span className="absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full start-0" style={{ width: `${p * 100}%`, background: MUSTARD }} />
-            {SCENES.map((k, i) => (
-              <span key={k} className="absolute top-1/2 size-2 -translate-y-1/2 rounded-full" style={{ insetInlineStart: `calc(${(i / 6) * 100}% - 4px)`, background: i <= scene ? MUSTARD : `${SAGE}55` }} />
-            ))}
-            <span
-              className="absolute top-1/2 size-7 -translate-y-1/2 rounded-full shadow-[0_0_24px_rgba(217,162,27,0.8)]"
-              style={{ insetInlineStart: `calc(${p * 100}% - 14px)`, background: MUSTARD }}
-            />
-          </div>
-          <div className="grid grid-cols-6 text-[11px] sm:text-xs font-semibold">
-            {SCENES.map((k, i) => (
-              <button key={k} type="button" onClick={() => scrollTo(i / 6 + 0.02, true)} className={cx("text-start py-1 transition-opacity", i === scene ? "opacity-100" : "opacity-45 hover:opacity-80")}>
-                {t(`l.t${k}` as DictKey)}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div className="hidden pt-16 motion-reduce:block">
+        {FRAMES.map((f) => (
+          <section key={f.n} className="grid items-center gap-6 px-5 py-12 sm:px-8 md:grid-cols-2" aria-label={say(f.when)}>
+            <div className="grid gap-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-70"><span className="num">{String(f.n).padStart(2, "0")}</span> · {say(f.when)}</p>
+              <h2 className="font-poster text-[clamp(52px,9vw,108px)] font-black leading-[0.86]">{say(f.title)}</h2>
+              <p className="font-script max-w-[32ch] text-xl" style={{ color: LAMP }}>{say(f.body)}</p>
+            </div>
+            <figure className="relative aspect-[4/5] overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={f.img} alt={f.alt[lang === "ar" ? 0 : 1]} width={960} height={1280} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="size-full object-cover" />
+              <figcaption className="absolute inset-x-0 bottom-0 bg-black/60 p-2 text-[10px]" dir="ltr">
+                <a href={f.page} target="_blank" rel="noreferrer">Photo: {f.by} · {f.lic}</a>
+              </figcaption>
+            </figure>
+          </section>
+        ))}
       </div>
-    </section>
+    </>
   );
 }
 
-// ---------------------------------------------------------------- two doors in
-function Doors() {
+function Strip() {
   const { t } = useI18n();
-  const doors = [
-    { href: "/menu", label: t("l.menu"), sub: t("l.scanLede"), fill: MUSTARD },
-    { href: "/menu?tab=book", label: t("l.book"), sub: t("l.roomsLede"), fill: SAGE },
-  ];
+  const words = FRAMES.map((f) => t(f.title));
+  const row = [...words, ...words];
   return (
-    <section style={{ background: NIGHT }}>
-      {doors.map((d) => (
-        <a key={d.href} href={d.href} className="group relative block overflow-hidden border-t border-white/10" style={gutter}>
-          <span aria-hidden className="absolute inset-0 origin-bottom scale-y-0 transition-transform duration-500 ease-out group-hover:scale-y-100 group-focus-visible:scale-y-100" style={{ background: d.fill }} />
-          <span className="relative mx-auto max-w-7xl flex flex-wrap items-end justify-between gap-x-10 gap-y-3 py-10 sm:py-16 transition-colors duration-500 group-hover:text-[#173a39] group-focus-visible:text-[#173a39]">
-            <span className="font-display font-bold leading-none text-[clamp(44px,9vw,136px)]">
-              {d.label}
-              <span aria-hidden className="inline-block ms-4 transition-transform duration-500 group-hover:translate-x-3 rtl:group-hover:-translate-x-3 rtl:-scale-x-100">→</span>
-            </span>
-            <span className="max-w-[34ch] text-base sm:text-lg opacity-75 pb-2">{d.sub}</span>
-          </span>
-        </a>
-      ))}
-    </section>
+    <div className="overflow-hidden border-y border-white/10 py-3" style={{ background: CLAY, color: CREAM }} aria-hidden>
+      <div className="marquee flex w-max gap-8 text-sm font-black uppercase tracking-[0.2em]">
+        {row.map((w, i) => (
+          <span key={i} className="flex items-center gap-8">{w}<span style={{ color: LAMP }}>◆</span></span>
+        ))}
+      </div>
+    </div>
   );
 }
 
-// What customers can book. Staff still see and book every real space (PlayStation included) on their side.
-const OFFERS = [
-  { id: "sp-work", name: "l.spWork", body: "l.spWorkB" },
-  { id: "sp-lecture", name: "l.spLecture", body: "l.spLectureB" },
-  { id: "sp-meeting", name: "l.spMeeting", body: "l.spMeetingB" },
-] as const;
-
-// ---------------------------------------------------------------- the floor (spaces to book + live shared areas)
 function Floor({ catalog }: { catalog: Catalog | null }) {
   const { t, n, lang } = useI18n();
   const places = catalog?.places ?? [];
@@ -238,135 +354,95 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
   const offer = OFFERS.find((o) => o.id === sel);
   const selArea = offer ? undefined : areas.find((a) => a.id === sel);
   const title = offer ? t(offer.name) : selArea ? n(selArea) : "…";
-  const FREE = "#4cc38a";
-  const BUSY = "#f0756c";
-  const zone = (label: string) => <span className="text-[11px] uppercase tracking-[0.3em] opacity-60">{label}</span>;
   const dayName = (d: number) => new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-GB", { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 7 + d)));
+  const FREE = "#1f7a4b";
+  const BUSY = "#b3372f";
 
   return (
-    <section style={{ background: TEAL, color: SAGE }}>
-      <div className="mx-auto max-w-7xl py-20 sm:py-28 grid gap-10 lg:grid-cols-[1.4fr_1fr] items-start" style={gutter}>
-        <div className="grid gap-6">
-          <div className="grid gap-4">
-            <h2 className="font-display font-bold text-[clamp(48px,8.5vw,120px)] leading-[0.9]">{t("l.floorTitle")}</h2>
-            <p className="max-w-[46ch] opacity-75">{t("l.floorLede")}</p>
-            <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-semibold">
-              <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: FREE }} />{t("common.free")}</span>
-              <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: BUSY }} />{t("common.inUse")}</span>
-            </div>
+    <section id="spaces" className="scroll-mt-20" style={{ background: CREAM, color: INK }}>
+      <div className="mx-auto grid max-w-7xl items-start gap-12 py-20 sm:py-28 lg:grid-cols-[1.15fr_0.85fr]" style={gutter}>
+        <div className="grid gap-8">
+          <div className="grid gap-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-55">{t("l.liveNow")}</p>
+            <h2 className="font-poster text-[clamp(48px,8vw,108px)] font-black leading-[0.86]">{t("l.floorTitle")}</h2>
+            <p className="max-w-[46ch] text-lg leading-relaxed opacity-80">{t("l.floorLede")}</p>
           </div>
-
-          {/* The plan: spaces to book, shared areas with a dot per seat, tables, and the counter. */}
-          <div className="grid gap-5 p-4 sm:p-5 rounded-[4px] border-2" style={{ borderColor: `${SAGE}1f`, background: "#0f2a29", backgroundImage: `radial-gradient(${SAGE}14 1.2px, transparent 1.4px)`, backgroundSize: "18px 18px" }}>
-            <div className="grid gap-2">
-              {zone(t("l.spacesZone"))}
-              <div className="grid gap-2.5 sm:grid-cols-3">
-                {OFFERS.map((o) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => setSel(o.id)}
-                    aria-pressed={sel === o.id}
-                    className="min-h-24 rounded-[4px] border-2 p-3 text-start grid content-between gap-3 transition-all duration-300 hover:-translate-y-0.5"
-                    style={{ borderColor: sel === o.id ? MUSTARD : `${SAGE}33`, background: "rgba(234,240,234,0.04)", boxShadow: sel === o.id ? `0 0 0 4px ${MUSTARD}33` : undefined }}
-                  >
-                    <span className="font-display text-xl sm:text-2xl font-bold leading-tight">{t(o.name)}</span>
-                    <span className="text-xs sm:text-sm opacity-75">{t(o.body)}</span>
+          <div className="grid gap-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-50">{t("l.spacesZone")}</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {OFFERS.map((o) => {
+                const on = sel === o.id;
+                return (
+                  <button key={o.id} type="button" onClick={() => setSel(o.id)} aria-pressed={on} className="grid min-h-28 content-between gap-3 border p-4 text-start" style={on ? { background: INK, color: CREAM, borderColor: INK } : { borderColor: "rgba(28,18,12,0.22)" }}>
+                    <span className="font-poster text-2xl font-black leading-tight">{t(o.name)}</span>
+                    <span className="text-sm leading-snug opacity-80">{t(o.body)}</span>
                   </button>
-                ))}
+                );
+              })}
+            </div>
+          </div>
+          {areas.length ? (
+            <div className="grid gap-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-50">{t("ar.title")}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {areas.map((a) => {
+                  const cap = a.capacity ?? Math.max(a.occupied, 1);
+                  const free = Math.max(0, cap - a.occupied);
+                  const on = sel === a.id;
+                  return (
+                    <button key={a.id} type="button" onClick={() => setSel(a.id)} aria-pressed={on} className="grid gap-3 border p-4 text-start" style={on ? { background: INK, color: CREAM, borderColor: INK } : { borderColor: "rgba(28,18,12,0.22)" }}>
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="font-poster text-2xl font-black">{n(a)}</span>
+                        <span className="text-sm font-semibold" style={{ color: on ? CREAM : free === 0 ? BUSY : FREE }}>{free === 0 ? t("ar.full") : t("ar.seatsFree", { n: free })}</span>
+                      </span>
+                      <span className="flex flex-wrap gap-1.5" aria-hidden>
+                        {Array.from({ length: Math.min(cap, 24) }).map((_, i) => (
+                          <span key={i} className="size-2.5 rounded-full border" style={i < a.occupied ? { background: BUSY, borderColor: BUSY } : { borderColor: on ? CREAM : FREE }} />
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-
-            {areas.length ? (
-              <div className="grid gap-2">
-                {zone(t("ar.title"))}
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {areas.map((a) => {
-                    const cap = a.capacity ?? Math.max(a.occupied, 1);
-                    const free = Math.max(0, cap - a.occupied);
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => setSel(a.id)}
-                        aria-pressed={sel === a.id}
-                        className="rounded-[4px] border-2 p-3 text-start grid gap-3 transition-all duration-300 hover:-translate-y-0.5"
-                        style={{ borderColor: sel === a.id ? MUSTARD : free === 0 ? `${BUSY}aa` : `${FREE}88`, background: "rgba(234,240,234,0.04)", boxShadow: sel === a.id ? `0 0 0 4px ${MUSTARD}33` : undefined }}
-                      >
-                        <span className="flex items-baseline justify-between gap-3">
-                          <span className="font-display text-xl sm:text-2xl font-bold leading-tight">{n(a)}</span>
-                          <span className="text-xs sm:text-sm font-semibold whitespace-nowrap" style={{ color: free === 0 ? BUSY : FREE }}>{free === 0 ? t("ar.full") : t("ar.seatsFree", { n: free })}</span>
-                        </span>
-                        {/* one dot per seat: filled = taken */}
-                        <span className="flex flex-wrap gap-1.5" aria-hidden>
-                          {Array.from({ length: Math.min(cap, 30) }).map((_, i) => (
-                            <span key={i} className="size-3 rounded-full border-2" style={i < a.occupied ? { background: BUSY, borderColor: BUSY } : { borderColor: `${FREE}aa` }} />
-                          ))}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-
-            {tables.length ? (
-              <div className="grid gap-2">
-                {zone(t("l.tablesZone"))}
-                <div className="flex flex-wrap gap-2.5">
-                  {tables.slice(0, 16).map((tb) => (
-                    <span key={tb.id} className="size-8 rounded-full border-2" title={n(tb)} style={{ borderColor: tb.busy ? BUSY : `${SAGE}55`, background: tb.busy ? "rgba(240,117,108,0.25)" : "transparent" }} />
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            <div className="h-10 rounded-[4px] grid place-items-center text-[11px] uppercase tracking-[0.3em] font-semibold" style={{ background: MUSTARD, color: TEAL }}>{t("l.counterZone")}</div>
-          </div>
+          ) : null}
+          {tables.length ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-50">{t("l.tablesZone")}</span>
+              {tables.slice(0, 16).map((tb) => (
+                <span key={tb.id} title={n(tb)} className="size-7 rounded-full border" style={{ borderColor: tb.busy ? BUSY : "rgba(28,18,12,0.35)", background: tb.busy ? "rgba(179,55,47,0.25)" : "transparent" }} />
+              ))}
+            </div>
+          ) : null}
+          <div className="grid h-10 place-items-center text-[11px] font-black uppercase tracking-[0.32em]" style={{ background: LAMP, color: INK }}>{t("l.counterZone")}</div>
         </div>
-
-        {/* The chosen spot: what it is, and how to get it. */}
-        <div className="lg:sticky lg:top-10 grid gap-5 border-t-2 lg:border-t-0 lg:border-s-2 pt-6 lg:pt-0 lg:ps-10" style={{ borderColor: `${SAGE}33` }}>
-          <span className="text-xs uppercase tracking-[0.3em] opacity-60">{t("l.pickRoom")}</span>
-          <div className="grid gap-1">
-            <h3 key={sel} className="word-in font-display font-bold text-5xl sm:text-6xl leading-tight">{title}</h3>
-            <span className="text-sm font-semibold opacity-80">{offer ? `${t(offer.body)} ${t("l.spNote")}` : t("l.areaNote")}</span>
-          </div>
+        <div className="grid content-start gap-5 lg:sticky lg:top-24">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-50">{t("l.pickRoom")}</p>
+          <h3 key={sel} className="word-in font-poster text-5xl font-black leading-[0.9] sm:text-6xl">{title}</h3>
+          <p className="max-w-[36ch] text-lg leading-relaxed">{offer ? `${t(offer.body)} ${t("l.spNote")}` : t("l.areaNote")}</p>
           {catalog?.happy_hours?.length ? (
-            <div className="grid gap-2">
-              <span className="text-xs uppercase tracking-[0.3em] opacity-60">{t("hh.title")}</span>
-              <ul className="grid gap-1.5">
-                {catalog.happy_hours.map((h) => (
-                  <li key={h.id} className="flex flex-wrap items-baseline gap-x-3 text-sm">
-                    <span className="num font-bold text-lg" style={{ color: MUSTARD }}>−{h.percent_off}%</span>
-                    <span className="num font-semibold" dir="ltr">{h.start_time}–{h.end_time}</span>
-                    <span className="opacity-75">{h.days.length === 7 ? t("hh.everyDay") : [6, 0, 1, 2, 3, 4, 5].filter((d) => h.days.includes(d)).map(dayName).join(" · ")}</span>
-                    {n(h) ? <span className="opacity-75">· {n(h)}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <ul className="grid gap-1 text-sm">
+              <li className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-50">{t("hh.title")}</li>
+              {catalog.happy_hours.map((h) => (
+                <li key={h.id} className="flex flex-wrap gap-x-3">
+                  <span className="num font-bold" style={{ color: CLAY }}>−{h.percent_off}%</span>
+                  <span className="num" dir="ltr">{h.start_time}–{h.end_time}</span>
+                  <span className="opacity-70">{h.days.length === 7 ? t("hh.everyDay") : [6, 0, 1, 2, 3, 4, 5].filter((d) => h.days.includes(d)).map(dayName).join(" · ")}</span>
+                </li>
+              ))}
+            </ul>
           ) : null}
           {catalog?.bundle_plans?.length ? (
-            <div className="grid gap-2">
-              <span className="text-xs uppercase tracking-[0.3em] opacity-60">{t("bu.title")}</span>
-              <div className="flex flex-wrap gap-2">
-                {catalog.bundle_plans.map((b) => (
-                  <span key={b.id} className="px-3 py-2 rounded-[2px] border-2 text-sm font-semibold" style={{ borderColor: MUSTARD }}>
-                    {n(b)}
-                  </span>
-                ))}
-              </div>
-            </div>
+            <ul className="flex flex-wrap gap-2">
+              {catalog.bundle_plans.map((b) => (
+                <li key={b.id} className="border px-3 py-2 text-sm font-semibold" style={{ borderColor: INK }}>{n(b)}</li>
+              ))}
+            </ul>
           ) : null}
           {selArea ? (
-            <a href={VENUE.mapUrl} target="_blank" rel="noreferrer" className="justify-self-start h-14 px-7 inline-flex items-center rounded-full font-bold text-lg transition-transform hover:scale-[1.04]" style={{ background: MUSTARD, color: TEAL }}>
-              {t("l.walkIn")} ↗
-            </a>
+            <a href={VENUE.mapUrl} target="_blank" rel="noreferrer" className="inline-flex h-14 items-center justify-center px-7 text-lg font-bold" style={{ background: INK, color: CREAM }}>{t("l.walkIn")}</a>
           ) : (
-            <a href="/menu?tab=book" className="justify-self-start h-14 px-7 inline-flex items-center rounded-full font-bold text-lg transition-transform hover:scale-[1.04]" style={{ background: MUSTARD, color: TEAL }}>
-              {t("l.book")}
-            </a>
+            <a href="/menu?tab=book" className="inline-flex h-14 items-center justify-center px-7 text-lg font-bold" style={{ background: INK, color: CREAM }}>{t("l.book")}</a>
           )}
         </div>
       </div>
@@ -374,16 +450,18 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
   );
 }
 
-// ---------------------------------------------------------------- the menu (QR only; prices live on /menu)
 function Board({ menuQr }: { menuQr?: string }) {
   const { t } = useI18n();
+  const lines = t("l.scanTitle").split(/(?<=\.)\s+/);
   return (
-    <section style={{ background: SAGE, color: TEAL }}>
-      <div className="mx-auto max-w-7xl py-20 sm:py-28 grid gap-10 md:grid-cols-[1fr_auto] items-center" style={gutter}>
-        <div className="grid content-start gap-6">
-          <h2 className="font-display font-bold text-[clamp(52px,8.5vw,120px)] leading-[0.88]">{t("l.scanTitle")}</h2>
-          <p className="text-lg max-w-[38ch] opacity-80">{t("l.scanLede")}</p>
-          <a href="/menu" className="justify-self-start text-base font-semibold underline underline-offset-4" style={{ textDecorationColor: MUSTARD }}>{t("l.fullMenu")}</a>
+    <section style={{ background: ESPRESSO, color: CREAM }}>
+      <div className="mx-auto grid max-w-7xl items-center gap-12 py-20 sm:py-28 md:grid-cols-[1.2fr_auto]" style={gutter}>
+        <div className="grid gap-6">
+          <h2 className="font-poster text-[clamp(52px,8vw,112px)] font-black leading-[0.84]">
+            {lines.map((line) => <span key={line} className="block">{line}</span>)}
+          </h2>
+          <p className="max-w-[36ch] text-lg leading-relaxed opacity-80">{t("l.scanLede")}</p>
+          <a href="/menu" className="justify-self-start text-base font-bold underline decoration-[#e2a23a] decoration-2 underline-offset-4">{t("l.fullMenu")}</a>
         </div>
         <ScanTile svg={menuQr} />
       </div>
@@ -391,73 +469,66 @@ function Board({ menuQr }: { menuQr?: string }) {
   );
 }
 
-/** The real menu QR, made of dots like the ones on every table. */
 function ScanTile({ svg }: { svg?: string }) {
   const { t } = useI18n();
   if (!svg) return null;
   return (
-    <a href="/menu" className="justify-self-start grid gap-3 p-4 rounded-[4px] rotate-[1.5deg] transition-transform hover:rotate-0 w-56 sm:w-64" style={{ background: TEAL }}>
-      <span className="block rounded-[2px] overflow-hidden leading-[0]" dangerouslySetInnerHTML={{ __html: svg.replace("<svg ", '<svg width="100%" height="100%" ') }} />
-      <span className="text-center text-sm font-semibold" style={{ color: SAGE }}>{t("l.scanMenu")}</span>
+    <a href="/menu" className="grid w-52 justify-self-start gap-2 p-3 sm:w-60" style={{ background: CREAM, color: INK, boxShadow: "14px 14px 0 #c4622d" }}>
+      <span className="block leading-[0]" dangerouslySetInnerHTML={{ __html: svg.replace("<svg ", '<svg width="100%" height="100%" ') }} />
+      <span className="text-center text-sm font-bold">{t("l.scanMenu")}</span>
     </a>
   );
 }
 
-// ---------------------------------------------------------------- what's on
 function Events({ catalog }: { catalog: Catalog | null }) {
   const { t, lang, time } = useI18n();
   const list = (catalog?.events ?? []).slice(0, 3);
   if (!list.length) return null;
   const day = (iso: string) => new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Africa/Cairo" }).format(new Date(iso));
   return (
-    <section style={{ background: TEAL, color: SAGE }}>
-      <div className="mx-auto max-w-7xl py-20 sm:py-24 grid gap-8" style={gutter}>
+    <section style={{ background: "#1c1410", color: CREAM }}>
+      <div className="mx-auto grid max-w-5xl gap-8 py-16" style={gutter}>
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 className="font-display font-bold text-[clamp(44px,7vw,96px)] leading-[0.9]">{t("l.eventsTitle")}</h2>
-          <a href="/events" className="text-sm font-semibold underline underline-offset-4" style={{ textDecorationColor: MUSTARD }}>{t("l.allEvents")}</a>
+          <h2 className="font-poster text-[clamp(40px,6vw,80px)] font-black leading-[0.88]">{t("l.eventsTitle")}</h2>
+          <a href="/events" className="text-sm font-bold underline decoration-[#e2a23a] underline-offset-4">{t("l.allEvents")}</a>
         </div>
-        <ul className="grid gap-4 md:grid-cols-3">
+        <ol className="border-b border-white/15">
           {list.map((e) => (
-            <li key={e.id}>
-              <a href={`/events#${e.id}`} className="h-full grid content-between gap-6 rounded-[4px] border-2 p-5 transition-transform hover:-translate-y-1" style={{ borderColor: `${SAGE}33` }}>
-                <span className="grid gap-2">
-                  <span className="num text-sm font-bold uppercase tracking-[0.2em]" style={{ color: MUSTARD }}>{day(e.starts_at)} · {time(e.starts_at)}</span>
-                  <span className="font-display text-2xl font-bold">{lang === "ar" ? e.title_ar : e.title_en}</span>
-                </span>
-                <span className="flex items-center justify-between gap-2 text-sm font-semibold">
-                  <span>{e.price > 0 ? null : t("ev.free")}</span>
-                  {e.seats_left != null ? <span className="opacity-75">{e.seats_left > 0 ? t("ev.seatsLeft", { n: e.seats_left }) : t("ev.full")}</span> : null}
+            <li key={e.id} className="border-t border-white/15">
+              <a href={`/events#${e.id}`} className="grid gap-2 py-5 sm:grid-cols-[10rem_1fr_auto] sm:items-baseline">
+                <span className="num text-sm font-semibold" style={{ color: LAMP }}>{day(e.starts_at)} · {time(e.starts_at)}</span>
+                <span className="font-poster text-2xl font-black sm:text-3xl">{lang === "ar" ? e.title_ar : e.title_en}</span>
+                <span className="text-sm font-semibold">
+                  {e.price > 0 ? null : t("ev.free")}
+                  {e.seats_left != null ? <span className="ms-3 opacity-70">{e.seats_left > 0 ? t("ev.seatsLeft", { n: e.seats_left }) : t("ev.full")}</span> : null}
                 </span>
               </a>
             </li>
           ))}
-        </ul>
+        </ol>
       </div>
     </section>
   );
 }
 
-// ---------------------------------------------------------------- the ending
 function Call() {
   const { t } = useI18n();
   return (
-    <section style={{ background: NIGHT, color: SAGE }}>
-      <div className="mx-auto max-w-7xl pt-24 pb-10 grid gap-8" style={gutter}>
-        <span className="text-xs uppercase tracking-[0.3em] opacity-60">{t("l.visitTitle")} · {t("l.openLate")}</span>
-        <a href={`tel:${VENUE.phone}`} className="group block max-w-full num font-bold leading-none tracking-tight text-[clamp(28px,8.2vw,112px)] whitespace-nowrap justify-self-start" dir="ltr">
-          <span className="inline-block transition-colors duration-300 group-hover:text-[#d9a21b]">{VENUE.phoneDisplay}</span>
-        </a>
+    <section style={{ background: ESPRESSO, color: CREAM }}>
+      <div className="mx-auto grid max-w-7xl gap-8 pb-10 pt-6" style={gutter}>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.28em] opacity-60">{t("l.visitTitle")} · {t("l.openLate")}</p>
+        <a href={`tel:${VENUE.phone}`} className="num justify-self-start text-[clamp(34px,7vw,100px)] font-black leading-[0.86] tracking-tight whitespace-nowrap hover:text-[#e2a23a]" dir="ltr">{VENUE.phoneDisplay}</a>
+        <p className="max-w-[36ch] text-lg opacity-75">{t("l.visitLede")}</p>
         <div className="flex flex-wrap gap-3">
-          <a href={`tel:${VENUE.phone}`} className="h-14 px-7 inline-flex items-center rounded-full font-bold text-lg" style={{ background: MUSTARD, color: TEAL }}>{t("l.call")}</a>
-          <a href={VENUE.mapUrl} target="_blank" rel="noreferrer" className="h-14 px-7 inline-flex items-center rounded-full font-bold text-lg border-2" style={{ borderColor: SAGE }}>{t("l.directions")} ↗</a>
-          <a href="/events" className="h-14 px-7 inline-flex items-center rounded-full font-bold text-lg border-2" style={{ borderColor: `${SAGE}55` }}>{t("ev.title")}</a>
+          <a href={`tel:${VENUE.phone}`} className="inline-flex h-14 items-center px-7 text-lg font-bold" style={{ background: LAMP, color: INK }}>{t("l.call")}</a>
+          <a href={VENUE.mapUrl} target="_blank" rel="noreferrer" className="inline-flex h-14 items-center border border-current px-7 text-lg font-bold">{t("l.directions")}</a>
+          <a href="/events" className="inline-flex h-14 items-center border border-white/30 px-7 text-lg font-bold">{t("ev.title")}</a>
         </div>
-        {/* Footer: the brand on one side; staff sign-in kept small and out of the way on the other. */}
-        <div className="mt-16 pt-6 border-t flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm" style={{ borderColor: `${SAGE}22`, paddingBottom: "max(8px, env(safe-area-inset-bottom, 0px))" }}>
-          <span className="flex items-center gap-3 opacity-70"><Logo ink={SAGE} className="h-6" /> dotswork.space</span>
+        <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-white/15 pt-6 text-sm" style={{ paddingBottom: "max(8px, env(safe-area-inset-bottom))" }}>
+          <span className="flex items-center gap-3 opacity-80"><Logo ink={CREAM} className="h-6" /> dotswork.space</span>
           <span className="flex items-center gap-4">
-          <a href="/privacy" className="text-xs opacity-60 hover:opacity-90 underline underline-offset-4 whitespace-nowrap">{t("l.privacy")}</a>
-          <a href="/staff" className="text-xs opacity-45 hover:opacity-90 underline underline-offset-4 whitespace-nowrap">{t("l.staff")}</a>
+            <a href="/privacy" className="text-xs opacity-70 underline underline-offset-4">{t("l.privacy")}</a>
+            <a href="/staff" className="text-xs opacity-50 underline underline-offset-4 hover:opacity-90">{t("l.staff")}</a>
           </span>
         </div>
       </div>
