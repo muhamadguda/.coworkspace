@@ -345,4 +345,41 @@ begin
   raise notice 'menu target tests: all passed';
 end $m$;
 
+-- Staff pay and shifts: owner only.
+do $p$
+declare uid uuid; n int; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  insert into staff_pay (user_id, monthly_salary) values (uid, 6000);
+  insert into staff_shifts (user_id, day, starts, ends, status) values (uid, '2026-11-29', '22:00', '06:00', 'absent');
+  insert into staff_money (user_id, kind, amount, month) values (uid, 'advance', 500, '2026-11-01'), (uid, 'loan', 2000, '2026-11-01');
+  begin
+    insert into staff_money (user_id, kind, amount, month) values (uid, 'advance', 10, '2026-11-15');
+    ok := false;
+  exception when others then ok := true; end;
+  assert ok, 'pay month must be the 1st';
+  -- Someone signed in who is not an owner sees nothing and can't write.
+  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  select count(*) into n from staff_money;
+  assert n = 0, 'non-owner cannot read staff money';
+  select count(*) into n from staff_shifts;
+  assert n = 0, 'non-owner cannot read shifts';
+  begin
+    insert into staff_money (user_id, kind, amount, month) values (uid, 'bonus', 1, '2026-11-01');
+    ok := false;
+  exception when others then ok := true; end;
+  assert ok, 'non-owner cannot write staff money';
+  perform set_config('role', 'anon', true);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  begin
+    perform 1 from staff_pay;
+    ok := false;
+  exception when others then ok := true; end;
+  assert ok, 'anon cannot read staff pay';
+  perform set_config('role', 'postgres', true);
+  raise notice 'staff pay tests: all passed';
+end $p$;
+
 rollback;
