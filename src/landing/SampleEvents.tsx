@@ -19,10 +19,10 @@ const NIGHTS = [
   { ar: "ورشة لاتيه آرت", en: "Latte art workshop", whenAr: "مرتين في الشهر", whenEn: "Twice a month", img: `${W}/1/1f/Matcha_tea_latte_with_rosetta_latte_art.jpg/960px-Matcha_tea_latte_with_rosetta_latte_art.jpg`, by: "Irvan Ary Maulana", lic: "CC BY-SA 4.0", page: `${C}Matcha_tea_latte_with_rosetta_latte_art.jpg` },
 ];
 
-const NIGHT = "#140e0b";
-const SAGE = "#f3ece3";
-const MUSTARD = "#e2a23a";
-const TEAL = "#1c120c";
+const NIGHT = "#081716";
+const SAGE = "#eaf0ea";
+const MUSTARD = "#d9a21b";
+const TEAL = "#173a39";
 
 /** "Nights at dots": cards that swipe by themselves, stop when touched, and wait while off screen. */
 export function SampleEvents() {
@@ -97,15 +97,15 @@ export function SampleEvents() {
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div className="grid gap-3">
             <span className="text-xs uppercase tracking-[0.3em] opacity-60">{t("l.nightsKicker")}</span>
-            <h2 className="font-poster text-[clamp(48px,8vw,112px)] font-black leading-[0.86]">{t("l.nightsTitle")}</h2>
+            <h2 className="font-display font-bold text-[clamp(48px,8vw,112px)] leading-[0.88]">{t("l.nightsTitle")}</h2>
           </div>
           <p className="max-w-[36ch] opacity-75">{t("l.nightsLede")}</p>
         </div>
 
         <ul ref={track} className="no-scrollbar -mx-5 px-5 flex gap-4 overflow-x-auto snap-x snap-mandatory motion-safe:scroll-smooth pb-2" style={{ scrollPaddingInline: 20 }}>
           {NIGHTS.map((x, i) => (
-            <li key={x.en} className="w-[86vw] shrink-0 snap-start sm:w-[560px]" aria-roledescription="slide" aria-label={`${i + 1} / ${NIGHTS.length}`}>
-              <figure className="group relative aspect-[4/5] overflow-hidden sm:aspect-[16/10]" style={{ background: TEAL }}>
+            <li key={x.en} className="snap-start shrink-0 w-[82vw] sm:w-[420px]" aria-roledescription="slide" aria-label={`${i + 1} / ${NIGHTS.length}`}>
+              <figure className="relative aspect-[4/3] overflow-hidden rounded-[4px] border-2 group" style={{ borderColor: `${SAGE}22`, background: TEAL }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={x.img}
@@ -121,8 +121,8 @@ export function SampleEvents() {
                 {/* Brand wash: teal from the bottom, so the type always reads. */}
                 <div aria-hidden className="absolute inset-0" style={{ background: `linear-gradient(to top, ${NIGHT}f0 0%, ${TEAL}99 38%, transparent 70%)` }} />
                 <figcaption className="absolute inset-x-0 bottom-0 p-5 grid gap-2">
-                  <span className="num text-xs font-semibold tracking-wide" style={{ color: MUSTARD }}>{lang === "ar" ? x.whenAr : x.whenEn}</span>
-                  <span className="font-poster text-3xl font-black leading-tight sm:text-4xl">{lang === "ar" ? x.ar : x.en}</span>
+                  <span className="justify-self-start px-2.5 py-1 rounded-full text-xs font-bold" style={{ background: MUSTARD, color: TEAL }}>{lang === "ar" ? x.whenAr : x.whenEn}</span>
+                  <span className="font-display text-3xl font-bold leading-tight">{lang === "ar" ? x.ar : x.en}</span>
                   <a href={x.page} target="_blank" rel="noreferrer" className="text-[10px] opacity-60 hover:opacity-100 underline-offset-2 hover:underline" dir="ltr">
                     Photo: {x.by} · {x.lic}
                   </a>
@@ -149,7 +149,7 @@ export function SampleEvents() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <EventsNotify />
-            <a href="/events" className="inline-flex h-12 items-center px-6 font-bold" style={{ background: MUSTARD, color: TEAL }}>
+            <a href="/events" className="h-12 px-6 inline-flex items-center rounded-full font-bold transition-transform hover:scale-[1.04]" style={{ background: MUSTARD, color: TEAL }}>
               {t("l.allEvents")} {lang === "ar" ? "←" : "→"}
             </a>
           </div>

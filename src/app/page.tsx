@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Cairo } from "next/font/google";
 import { Landing } from "@/landing/Landing";
 import { VENUE } from "@/landing/config";
 import { dotQrSvg } from "@/lib/dotqr";
@@ -33,13 +32,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://www.dotswork.space" },
 };
 
-const poster = Cairo({ subsets: ["arabic", "latin"], weight: ["700", "900"], variable: "--font-poster", display: "swap" });
-
 export default function Home() {
   return (
-    <div className={poster.variable}>
+    <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
-      <Landing menuQr={dotQrSvg("https://www.dotswork.space/menu", { fg: "#1c120c", bg: "#f3ece3", label: "Menu: dotswork.space/menu" })} />
-    </div>
+      <Landing menuQr={dotQrSvg("https://www.dotswork.space/menu", { fg: "#173a39", bg: "#eaf0ea", label: "Menu: dotswork.space/menu" })} />
+    </>
   );
 }
