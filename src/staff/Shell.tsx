@@ -24,11 +24,12 @@ import { MenuAdmin } from "./owner/MenuAdmin";
 import { StationsAdmin } from "./owner/StationsAdmin";
 import { SettingsAdmin } from "./owner/SettingsAdmin";
 import { TeamAdmin } from "./owner/TeamAdmin";
+import { StaffPayAdmin } from "./owner/StaffPayAdmin";
 import { Reports } from "./owner/Reports";
 import { Guide } from "./Guide";
 
-type Tab = "board" | "orders" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "stations" | "events" | "settings" | "team" | "reports" | "guide";
-const OWNER_TABS: Tab[] = ["menu", "stations", "events", "settings", "team", "reports"];
+type Tab = "board" | "orders" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "stations" | "events" | "settings" | "team" | "pay" | "reports" | "guide";
+const OWNER_TABS: Tab[] = ["menu", "stations", "events", "settings", "team", "pay", "reports"];
 
 export function Shell() {
   const { t } = useI18n();
@@ -92,6 +93,7 @@ export function Shell() {
           { id: "events", label: t("s.nav.events") },
           { id: "settings", label: t("s.nav.settings") },
           { id: "team", label: t("s.nav.team") },
+          { id: "pay", label: t("sp.nav") },
           { id: "reports", label: t("s.nav.reports") },
         ] as { id: Tab; label: string }[])
       : []),
@@ -149,6 +151,7 @@ export function Shell() {
         {active === "events" && <EventsAdmin />}
         {active === "settings" && <SettingsAdmin />}
         {active === "team" && <TeamAdmin />}
+        {active === "pay" && <StaffPayAdmin />}
         {active === "reports" && <Reports />}
         {active === "guide" && <Guide />}
       </main>
@@ -362,6 +365,7 @@ function TabIcon({ id }: { id: Tab }) {
     events: "M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z",
     settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.5-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4L10.6 6a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7.5 7.5 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.5z",
     team: "M4 5h16v14H4zM9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5.5 17a3.5 3.5 0 0 1 7 0M14 9h4M14 13h3",
+    pay: "M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 10h2M19 14h2",
     reports: "M4 20V10M10 20V4M16 20v-7M22 20H2",
     guide: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01",
   };
