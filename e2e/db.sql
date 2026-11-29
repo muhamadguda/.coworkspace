@@ -355,7 +355,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform set_config('role', 'authenticated', true);
   select id into room from places p where kind = 'room' and active and not exists (select 1 from room_sessions s where s.place_id = p.id and s.status = 'active') order by sort limit 1;
-  select id into mode from room_modes where active order by sort limit 1;
+  select id into mode from room_modes where active and place_scope in ('all', 'room') order by sort limit 1;
   perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', a, 'phone', '01055550001')));
   perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', b, 'phone', '01055550002')));
   perform staff_op7(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01055550003')));
