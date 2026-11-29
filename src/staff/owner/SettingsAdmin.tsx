@@ -282,7 +282,7 @@ function ModesSettings() {
       <div className="divide-y-2 divide-line">
         {snap.modes.map((m) => (
           <div key={m.id} className={cx("flex items-center justify-between gap-2 py-2", !m.active && "opacity-50")}>
-            <span className="grid"><span className="font-semibold">{n(m)}</span><span className="text-xs text-muted">{t(m.place_scope === "area" ? "md.areas" : m.place_scope === "all" ? "md.both" : "md.rooms")}</span></span>
+            <span className="grid"><span className="font-semibold">{n(m)}</span><span className="text-xs text-muted">{t(m.place_scope === "area" ? "md.areas" : m.place_scope === "all" ? "md.both" : "md.rooms")}{m.staff_only ? ` · ${t("md.staffOnlyShort")}` : ""}</span></span>
             <span className="flex items-center gap-2">
               <span className="num">{money(m.hourly_rate)}{t("common.perHour")}</span>
               <Button size="sm" disabled={!online} onClick={() => setEdit(m)}>{t("common.edit")}</Button>
@@ -292,7 +292,7 @@ function ModesSettings() {
       </div>
       {edit ? (
         <Sheet open onClose={() => setEdit(null)} title={edit.id ? n(edit as Mode) : t("st.newMode")} footer={<Button variant="primary" disabled={!edit.name_ar?.trim() || !edit.name_en?.trim()} onClick={async () => {
-          const row = { name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hourly_rate: Number(edit.hourly_rate) || 0, sort: Number(edit.sort) || 0, active: !!edit.active, place_scope: edit.place_scope ?? "room" };
+          const row = { name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hourly_rate: Number(edit.hourly_rate) || 0, sort: Number(edit.sort) || 0, active: !!edit.active, place_scope: edit.place_scope ?? "room", staff_only: !!edit.staff_only };
           if (await after(edit.id ? supabase().from("room_modes").update(row).eq("id", edit.id) : supabase().from("room_modes").insert(row))) setEdit(null);
         }}>{t("common.save")}</Button>}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -309,6 +309,7 @@ function ModesSettings() {
             </Field>
           </div>
           <Toggle checked={!!edit.active} onChange={(x) => setEdit({ ...edit, active: x })} label={t("st.active")} />
+          <Toggle checked={!!edit.staff_only} onChange={(x) => setEdit({ ...edit, staff_only: x })} label={t("md.staffOnly")} />
         </Sheet>
       ) : null}
     </Card>
