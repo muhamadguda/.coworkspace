@@ -6,6 +6,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useI18n } from "@/lib/i18n";
 import { LangSwitch, Logo } from "@/components/ui";
+import { VENUE } from "./config";
 
 // The 3D scene is the hero only. The rest of the page waits until this look is approved.
 const BrewCanvas = dynamic(() => import("./scene/BrewCanvas").then((m) => m.BrewCanvas), { ssr: false });
@@ -82,12 +83,15 @@ export function Landing({ menuQr: _menuQr }: { menuQr?: string }) {
             <BrewCanvas progress={progress} reduced={reduced} />
           </div>
 
-          <div className="relative z-10 mt-auto px-5 pb-[max(14px,env(safe-area-inset-bottom))] sm:px-8">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.22em] opacity-70">{reduced ? t("l.t1") : t("l.dragHint")}</p>
-            <div className="relative h-8" aria-hidden>
-              <span className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full" style={{ background: `${TEAL}22` }} />
-              <span ref={bar} className="absolute start-0 top-1/2 h-[3px] w-0 -translate-y-1/2 rounded-full" style={{ background: MUSTARD }} />
+          <div className="relative z-10 mt-auto flex items-end justify-between gap-4 px-5 pb-[max(14px,env(safe-area-inset-bottom))] sm:px-8">
+            <div className="min-w-0 flex-1">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.22em] opacity-70">{reduced ? t("l.t1") : t("l.dragHint")}</p>
+              <div className="relative h-8" aria-hidden>
+                <span className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full" style={{ background: `${TEAL}22` }} />
+                <span ref={bar} className="absolute start-0 top-1/2 h-[3px] w-0 -translate-y-1/2 rounded-full" style={{ background: MUSTARD }} />
+              </div>
             </div>
+            <a href={`tel:${VENUE.phone}`} className="mb-1 inline-flex h-9 shrink-0 items-center border-2 border-strong bg-surface px-3 text-sm font-semibold" dir="ltr">{VENUE.phoneDisplay}</a>
           </div>
         </div>
       </section>
