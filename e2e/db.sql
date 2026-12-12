@@ -91,7 +91,7 @@ begin
   begin
     perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
     ok := false;
-  exception when unique_violation then ok := true; end;
+  exception when others then ok := sqlstate = '23505' or sqlerrm = 'customer_in_other_room'; end;
   assert ok, 'one person cannot run two timers in the same area';
 
   -- Server re-checks room fees: a right fee is recorded quietly, a wrong one is flagged.
@@ -524,7 +524,7 @@ begin
   -- Voucher: 50% once, applied at checkout by the server.
   insert into vouchers (code, kind, value, max_uses) values ('HALF-E2E', 'percent', 50, 1);
   assert (staff_check_voucher('half-e2e')->>'kind') = 'percent', 'voucher lookup ignores case';
-  perform customer_place_order2(ord, null, '01099990001', null, '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
+  perform customer_place_order2(ord, null, '01099990001', (select code from customers where phone = '01099990001'), '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
   perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord, 'bill_id', bid)));
   select bill_id into bid from orders where id = ord;
   -- Earlier blocks may leave price rules in place; pay half of what the server says the bill is.
@@ -548,7 +548,7 @@ begin
   perform staff_ingredient_adjust(ing, 'count', 10, '');
   insert into recipe_lines (menu_item_id, ingredient_id, qty) values (pub, ing, 4);
   assert (select available from menu_items where id = pub), 'enough beans: still on';
-  perform customer_place_order2(ord2, null, '01099990002', null, '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
+  perform customer_place_order2(ord2, null, '01099990002', (select code from customers where phone = '01099990002'), '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
   perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord2, 'bill_id', gen_random_uuid())));
   assert (select qty from ingredients where id = ing) = 2, 'sale took the recipe off';
   assert not (select available from menu_items where id = pub), 'item sold out when beans cannot cover one more';
