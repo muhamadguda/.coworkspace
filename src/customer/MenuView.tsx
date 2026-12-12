@@ -374,7 +374,8 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
   const errText = useErrorText();
   const toast = useToast();
   const [me] = useState(getIdentity);
-  const [useCode, setUseCode] = useState(!!me.code && !me.phone);
+  // A phone that already has an account needs its code too, so nobody can order on someone else's tab.
+  const [askCode, setAskCode] = useState(!!me.code);
   const [phone, setPhone] = useState(me.phone);
   const [code, setCode] = useState(me.code);
   const [name, setName] = useState(me.name);
@@ -384,8 +385,10 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
   const [orderId] = useState(() => crypto.randomUUID());
   const [toStation, setToStation] = useState(!!station);
 
-  // Charging the station needs both phone and code, so a known phone alone can't run up its tab.
-  const valid = cart.length > 0 && (toStation ? /^\d{4,6}$/.test(code.trim()) && isValidPhone(phone) : useCode ? /^\d{4,6}$/.test(code.trim()) : isValidPhone(phone));
+  const withCode = toStation || askCode;
+  // The station always needs the code. Otherwise a blank code is fine: a new phone gets one, a known phone is asked for it.
+  const codeOk = /^\d{4,6}$/.test(code.trim()) || (!toStation && code.trim() === "");
+  const valid = cart.length > 0 && isValidPhone(phone) && (!withCode || codeOk);
 
   async function submit() {
     setBusy(true);
@@ -394,8 +397,8 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
       const res = await rpc<{ order_id: string; customer_code: string | null; name: string | null }>("customer_place_order2", {
         p_order_id: orderId,
         p_token: place?.token ?? null,
-        p_phone: toStation || !useCode ? normalizePhone(phone) : "",
-        p_code: toStation || useCode ? code.trim() : null,
+        p_phone: normalizePhone(phone),
+        p_code: withCode && code.trim() ? code.trim() : null,
         p_name: name.trim(),
         p_items: cart.map((l) => ({ menu_item_id: l.menu_item_id, qty: l.qty, options: l.options.map((o) => ({ group_id: o.group_id, choice_id: o.choice_id })), note: l.note })),
         p_note: note.trim(),
@@ -403,8 +406,8 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
       });
       const prev = getIdentity();
       setIdentity({
-        phone: useCode && !toStation ? prev.phone : normalizePhone(phone),
-        code: res.customer_code ?? (useCode || toStation ? code.trim() : prev.phone === normalizePhone(phone) ? prev.code : ""),
+        phone: normalizePhone(phone),
+        code: res.customer_code ?? (withCode && code.trim() ? code.trim() : prev.phone === normalizePhone(phone) ? prev.code : ""),
         name: name.trim() || res.name || prev.name,
       });
       addMyOrder(res.order_id);
@@ -413,6 +416,7 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
     } catch (e) {
       const c = isNetworkError(e) ? "network" : errorCode(e);
       setError(errText(c));
+      if (c === "code_required") setAskCode(true);
       if (c === "item_sold_out") onClose();
       toast(errText(c), "error");
     } finally {
@@ -464,28 +468,17 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
       <fieldset className="grid gap-3">
         <legend className="font-display text-lg font-bold mb-1">{t("c.whoAreYou")}</legend>
         {station ? <Toggle checked={toStation} onChange={setToStation} label={t("stn.chargeStation", { name: station.name })} /> : null}
-        {toStation ? (
-          <>
-            <p className="text-sm text-muted">{t("stn.needCode")}</p>
-            <Field label={t("common.phone")}>
-              <Input id="order-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
-            </Field>
-            <Field label={t("common.code")}>
-              <Input id="order-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoComplete="off" />
-            </Field>
-          </>
-        ) : useCode ? (
+        {toStation ? <p className="text-sm text-muted">{t("stn.needCode")}</p> : null}
+        <Field label={t("common.phone")}>
+          <Input id="order-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
+        </Field>
+        {withCode ? (
           <Field label={t("common.code")}>
             <Input id="order-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoComplete="off" />
           </Field>
         ) : (
-          <Field label={t("common.phone")}>
-            <Input id="order-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
-          </Field>
-        )}
-        {toStation ? null : (
-          <button type="button" className="text-sm font-semibold underline justify-self-start" onClick={() => setUseCode((x) => !x)}>
-            {useCode ? t("c.usePhone") : t("c.useCode")}
+          <button type="button" className="text-sm font-semibold underline justify-self-start" onClick={() => setAskCode(true)}>
+            {t("c.useCode")}
           </button>
         )}
         <Field label={t("common.nameOptional")}>
