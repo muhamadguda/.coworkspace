@@ -99,6 +99,7 @@ export function BillView() {
       <Card className="p-5 grid gap-4 max-w-md">
         <SectionTitle>{t("c.billTitle")}</SectionTitle>
         <p className="text-sm text-muted">{t("c.billHint")}</p>
+        {getIdentity().oldCode ? <p className="text-sm font-semibold">{t("c.newCodeHint")}</p> : null}
         <Field label={t("common.phone")}>
           <Input id="bill-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
         </Field>
@@ -106,7 +107,7 @@ export function BillView() {
           <Input id="bill-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
         </Field>
         {error ? <p className="text-busy font-semibold text-sm">{error}</p> : null}
-        <Button variant="primary" busy={busy} disabled={!isValidPhone(phone) || code.length < 4} onClick={() => load(phone, code)}>
+        <Button variant="primary" busy={busy} disabled={!isValidPhone(phone) || code.length !== 6} onClick={() => load(phone, code)}>
           {t("c.showBill")}
         </Button>
       </Card>

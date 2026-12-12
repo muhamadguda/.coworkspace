@@ -387,7 +387,7 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
 
   const withCode = toStation || askCode;
   // The station always needs the code. Otherwise a blank code is fine: a new phone gets one, a known phone is asked for it.
-  const codeOk = /^\d{4,6}$/.test(code.trim()) || (!toStation && code.trim() === "");
+  const codeOk = /^\d{6}$/.test(code.trim()) || (!toStation && code.trim() === "");
   const valid = cart.length > 0 && isValidPhone(phone) && (!withCode || codeOk);
 
   async function submit() {

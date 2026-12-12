@@ -39,7 +39,7 @@ test("QR order reaches the counter, gets accepted, and lands on the bill", async
   // The customer's bill page shows it, using their code.
   const code = sql(`select code from customers where phone = '${phone}'`);
   // Their phone and code were saved when they ordered, so the bill loads by itself.
-  expect(code).toMatch(/^\d{4,6}$/);
+  expect(code).toMatch(/^\d{6}$/);
   await customer.goto("/menu?tab=bill");
   await expect(customer.getByText("60 EGP").first()).toBeVisible({ timeout: 20_000 });
 });

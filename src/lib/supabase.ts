@@ -56,3 +56,13 @@ export async function rpc<T>(fn: string, args?: Record<string, unknown>): Promis
   }
   return data as T;
 }
+
+/** Call the newest version of a function, and the old one while the database hasn't caught up yet. */
+export async function rpcNewest<T>(fn: string, args: Record<string, unknown>, oldFn: string, oldArgs: Record<string, unknown>): Promise<T> {
+  try {
+    return await rpc<T>(fn, args);
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code === "PGRST202") return rpc<T>(oldFn, oldArgs);
+    throw e;
+  }
+}

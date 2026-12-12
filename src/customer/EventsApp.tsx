@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
-import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
+import { errorCode, isNetworkError, rpc, rpcNewest } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import type { PublicEvent } from "@/lib/types";
 import { Button, Card, Empty, Field, Input, LangSwitch, Logo, Pill, Sheet, Textarea, Toggle, useToast } from "@/components/ui";
@@ -198,23 +198,30 @@ function SignUpSheet({ e, onClose, onDone }: { e: PublicEvent; onClose: () => vo
   const [seats, setSeats] = useState(1);
   const [note, setNote] = useState("");
   const [offers, setOffers] = useState(false);
+  // A phone that already has an account needs its code, so nobody can take seats in someone else's name.
+  const [code, setCode] = useState(me.code);
+  const [askCode, setAskCode] = useState(!!me.code);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const max = Math.min(10, e.seats_left == null ? 10 : Math.max(1, e.seats_left));
-  const valid = name.trim().length > 0 && isValidPhone(phone);
+  const valid = name.trim().length > 0 && isValidPhone(phone) && (!askCode || code.trim() === "" || /^\d{6}$/.test(code.trim()));
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      const r = await rpc<{ customer_code: string | null }>("customer_event_signup", { p_event: e.id, p_phone: normalizePhone(phone), p_name: name.trim(), p_seats: seats, p_note: note.trim(), p_offers: offers });
+      const args = { p_event: e.id, p_phone: normalizePhone(phone), p_name: name.trim(), p_seats: seats, p_note: note.trim(), p_offers: offers };
+      const sentCode = askCode && code.trim() ? code.trim() : null;
+      const r = await rpcNewest<{ customer_code: string | null }>("customer_event_signup2", { ...args, p_code: sentCode }, "customer_event_signup", args);
       const prev = getIdentity();
-      const code = r.customer_code ?? (prev.phone === normalizePhone(phone) ? prev.code : "");
-      setIdentity({ ...prev, phone: normalizePhone(phone), name: name.trim(), code });
+      const saved = r.customer_code ?? sentCode ?? (prev.phone === normalizePhone(phone) ? prev.code : "");
+      setIdentity({ ...prev, phone: normalizePhone(phone), name: name.trim(), code: saved });
       toast(r.customer_code ? t("ev.doneCode", { code: r.customer_code }) : t("ev.done"));
       onDone(seats);
     } catch (err) {
-      setError(errText(isNetworkError(err) ? "network" : errorCode(err)));
+      const c = isNetworkError(err) ? "network" : errorCode(err);
+      setError(errText(c));
+      if (c === "code_required") setAskCode(true);
     } finally {
       setBusy(false);
     }
@@ -225,6 +232,11 @@ function SignUpSheet({ e, onClose, onDone }: { e: PublicEvent; onClose: () => vo
       <p className="text-sm font-semibold"><EventWhen e={e} /></p>
       <Field label={t("common.name")}><Input id="ev-name" value={name} maxLength={80} onChange={(x) => setName(x.target.value)} autoComplete="name" /></Field>
       <Field label={t("common.phone")}><Input id="ev-phone" type="tel" value={phone} onChange={(x) => setPhone(x.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" /></Field>
+      {askCode ? (
+        <Field label={t("common.code")}><Input id="ev-code" numeric inputMode="numeric" maxLength={6} value={code} onChange={(x) => setCode(x.target.value.replace(/\D/g, ""))} autoComplete="off" /></Field>
+      ) : (
+        <button type="button" className="text-sm font-semibold underline justify-self-start" onClick={() => setAskCode(true)}>{t("c.useCode")}</button>
+      )}
       <Field group label={t("ev.seats")}>
         <div className="flex items-center gap-2">
           <Button size="sm" disabled={seats <= 1} onClick={() => setSeats(seats - 1)} aria-label="−">−</Button>

@@ -143,6 +143,7 @@ export const dict = {
   "c.emptyCart": ["لسه مختارتش حاجة.", "Nothing added yet."],
   "c.whoAreYou": ["مين بيطلب؟", "Who's ordering?"],
   "c.useCode": ["معايا كود عميل", "I have a customer code"],
+  "c.newCodeHint": ["كود العميل بقى ٦ أرقام. اسأل الكاشير عن كودك الجديد.", "Customer codes are now 6 digits. Ask the counter for your new code."],
   "c.sendOrder": ["ابعت الطلب", "Send order"],
   "c.sending": ["بنبعت…", "Sending…"],
   "c.orderSent": ["طلبك في الطريق ليك", "The order is on its way to you"],
