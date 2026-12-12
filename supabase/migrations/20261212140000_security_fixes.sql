@@ -261,5 +261,13 @@ revoke all on function public.staff_op9(jsonb) from public, anon;
 grant execute on function public.staff_op9(jsonb) to authenticated;
 
 -- The older entry points skip the checks above. Lock them; staff_op9 still calls staff_op8 inside.
-revoke execute on function public.staff_op(jsonb), public.staff_op2(jsonb), public.staff_op3(jsonb), public.staff_op4(jsonb),
-  public.staff_op5(jsonb), public.staff_op6(jsonb), public.staff_op7(jsonb), public.staff_op8(jsonb) from public, anon, authenticated;
+-- staff_op6 (shifts) is optional: staff_op7 uses it only when it exists.
+do $lock$
+declare f text;
+begin
+  foreach f in array array['staff_op', 'staff_op2', 'staff_op3', 'staff_op4', 'staff_op5', 'staff_op6', 'staff_op7', 'staff_op8'] loop
+    if to_regprocedure('public.' || f || '(jsonb)') is not null then
+      execute format('revoke execute on function public.%I(jsonb) from public, anon, authenticated', f);
+    end if;
+  end loop;
+end $lock$;
