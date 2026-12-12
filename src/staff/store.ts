@@ -47,14 +47,15 @@ function set(partial: Partial<State>, persist = true) {
   if ("base" in partial || "queue" in partial) next.view = computeView(next.base, next.queue);
   state = next;
   listeners.forEach((l) => l());
-  if (persist && ("base" in partial || "queue" in partial)) schedulePersist();
+  if (persist && ("base" in partial || "queue" in partial || "failed" in partial)) schedulePersist();
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 function schedulePersist() {
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
-    idbSet(STORE_KEY, { base: state.base, queue: state.queue.map(({ state: _s, sentAt: _a, ...op }) => op) }).catch(() => {});
+    // Refused changes are kept too, so a reload never hides a checkout the server turned down.
+    idbSet(STORE_KEY, { base: state.base, queue: state.queue.map(({ state: _s, sentAt: _a, ...op }) => op), failed: state.failed }).catch(() => {});
   }, 150);
 }
 
@@ -103,13 +104,16 @@ export async function startStore(userId: string) {
   if (started) return;
   started = true;
   try {
-    const saved = (await idbGet(STORE_KEY)) as { base: Snapshot | null; queue: Op[] } | undefined;
-    if (saved?.base && saved.base.me?.user_id === userId) {
-      set({ base: saved.base, queue: (saved.queue ?? []).map((o) => ({ ...o, state: "pending" as const })) }, false);
-    } else if (saved?.queue?.length && saved.base?.me?.user_id !== userId) {
-      // Another user's unsent ops: keep them (the counter's work matters more than who is signed in).
-      set({ base: saved.base, queue: saved.queue.map((o) => ({ ...o, state: "pending" as const })) }, false);
-    }
+    const saved = (await idbGet(STORE_KEY)) as { base: Snapshot | null; queue: Op[]; failed?: FailedOp[] } | undefined;
+    const savedUser = saved?.base?.me?.user_id;
+    // Changes queued by someone else are never sent under this sign-in (the next person could be the owner,
+    // whose rights would then apply). They stay on screen as refused, so the work can be redone by hand.
+    const mine = (o: Op) => (o.by ?? savedUser) === userId;
+    const queue = (saved?.queue ?? []).filter(mine).map((o) => ({ ...o, state: "pending" as const }));
+    const others = (saved?.queue ?? []).filter((o) => !mine(o)).map((op) => ({ op, code: "op_other_user", at: Date.now() }));
+    const failed = [...(saved?.failed ?? []), ...others];
+    if (saved?.base && savedUser === userId) set({ base: saved.base, queue, failed });
+    else if (queue.length || failed.length) set({ queue, failed });
   } catch {}
   set({ loaded: true, online: navigator.onLine }, false);
   window.addEventListener("online", onOnline);
@@ -219,7 +223,7 @@ async function flush() {
     for (;;) {
       const next = state.queue.find((q) => q.state === "pending");
       if (!next) break;
-      const { state: _s, sentAt: _a, by: _b, ...op } = next;
+      const { state: _s, sentAt: _a, ...op } = next;
       try {
         await sendOp(op);
         set({ queue: state.queue.map((q) => (q.id === next.id ? { ...q, state: "sent" as const, sentAt: Date.now() } : q)), online: true });
@@ -246,18 +250,23 @@ async function flush() {
 }
 
 export function dismissFailed(i: number) {
-  set({ failed: state.failed.filter((_, idx) => idx !== i) }, false);
+  set({ failed: state.failed.filter((_, idx) => idx !== i) });
 }
 
-// Entry point is staff_op8 (vouchers). Until its migration is applied, fall back to staff_op7.
-let opFn = "staff_op8";
+// Entry point is staff_op9 (security checks). Until its migration is applied, fall back to staff_op8.
+// Once applied, staff_op8 is locked (42501), so a page that fell back switches forward again.
+let opFn = "staff_op9";
 async function sendOp(op: unknown) {
   try {
     return await rpc(opFn, { op });
   } catch (e) {
     const code = (e as { code?: string })?.code;
-    if (opFn === "staff_op8" && code === "PGRST202") {
-      opFn = "staff_op7";
+    if (opFn === "staff_op9" && code === "PGRST202") {
+      opFn = "staff_op8";
+      return rpc(opFn, { op });
+    }
+    if (opFn === "staff_op8" && code === "42501") {
+      opFn = "staff_op9";
       return rpc(opFn, { op });
     }
     throw e;
@@ -282,7 +291,7 @@ export function dispatch(type: OpType, payload: Record<string, unknown>): string
 /** Send an op that must reach the server now (owner override). Throws on failure. */
 export async function dispatchOnline(type: OpType, payload: Record<string, unknown>, override?: { phone: string; password: string }) {
   if (state.queue.some((q) => q.state === "pending")) await flush();
-  const op = { id: uuid(), type, at: serverNow().toISOString(), payload, override };
+  const op = { id: uuid(), type, at: serverNow().toISOString(), payload, override, by: state.base?.me.user_id };
   await sendOp(op);
   await refresh();
 }
