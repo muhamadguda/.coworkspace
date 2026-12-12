@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
-import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
+import { errorCode, isNetworkError, rpcNewest } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { isOpenBooking, modeFits, rateFor } from "@/lib/pricing";
 import type { Catalog } from "@/lib/types";
@@ -41,6 +41,9 @@ export function BookView({ catalog }: { catalog: Catalog }) {
   const [group, setGroup] = useState("");
   const [phone, setPhone] = useState(() => getIdentity().phone);
   const [name, setName] = useState(() => getIdentity().name);
+  // A phone that already has an account needs its code, so nobody can book in someone else's name.
+  const [code, setCode] = useState(() => getIdentity().code);
+  const [askCode, setAskCode] = useState(() => !!getIdentity().code);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export function BookView({ catalog }: { catalog: Catalog }) {
     setError(null);
     try {
       const open = duration === "open";
-      const res = await rpc<{ booking_id: string; customer_code: string | null }>("customer_book2", {
+      const args = {
         p_phone: normalizePhone(phone),
         p_name: name.trim(),
         p_place_id: roomId,
@@ -64,12 +67,16 @@ export function BookView({ catalog }: { catalog: Catalog }) {
         p_open: open,
         p_group_size: group ? Number(group) : null,
         p_note: note.trim(),
-      });
+      };
+      const sentCode = askCode && code.trim() ? code.trim() : null;
+      const res = await rpcNewest<{ booking_id: string; customer_code: string | null }>("customer_book3", { ...args, p_code: sentCode }, "customer_book2", args);
       const prev = getIdentity();
-      setIdentity({ phone: normalizePhone(phone), code: res.customer_code ?? (prev.phone === normalizePhone(phone) ? prev.code : ""), name: name.trim() || prev.name });
+      setIdentity({ phone: normalizePhone(phone), code: res.customer_code ?? sentCode ?? (prev.phone === normalizePhone(phone) ? prev.code : ""), name: name.trim() || prev.name });
       setDone({ code: res.customer_code, bookingId: res.booking_id });
     } catch (e) {
-      setError(errText(isNetworkError(e) ? "network" : errorCode(e)));
+      const c = isNetworkError(e) ? "network" : errorCode(e);
+      setError(errText(c));
+      if (c === "code_required") setAskCode(true);
     } finally {
       setBusy(false);
     }
@@ -150,6 +157,15 @@ export function BookView({ catalog }: { catalog: Catalog }) {
           <Field label={t("common.phone")}>
             <Input id="book-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
           </Field>
+          {askCode ? (
+            <Field label={t("common.code")}>
+              <Input id="book-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoComplete="off" />
+            </Field>
+          ) : (
+            <button type="button" className="text-sm font-semibold underline justify-self-start" onClick={() => setAskCode(true)}>
+              {t("c.useCode")}
+            </button>
+          )}
           <Field label={t("common.nameOptional")}>
             <Input id="book-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" />
           </Field>
@@ -161,7 +177,7 @@ export function BookView({ catalog }: { catalog: Catalog }) {
           <Textarea id="book-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2} />
         </Field>
         {error ? <p className="text-busy font-semibold text-sm">{error}</p> : null}
-        <Button variant="accent" size="lg" busy={busy} disabled={!roomId || !modeId || !isValidPhone(phone)} onClick={submit}>
+        <Button variant="accent" size="lg" busy={busy} disabled={!roomId || !modeId || !isValidPhone(phone) || (askCode && code.trim() !== "" && !/^\d{6}$/.test(code.trim()))} onClick={submit}>
           {t("c.book.send")}
         </Button>
       </Card>

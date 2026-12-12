@@ -2,7 +2,7 @@
 
 // Per-device conveniences for customers. Nothing here is trusted by the server.
 
-export type Identity = { phone: string; code: string; name: string };
+export type Identity = { phone: string; code: string; name: string; oldCode?: boolean };
 export type MyOrder = { id: string; at: number };
 export type QrPlace = { token: string; id: string; kind: "room" | "table" | "area"; name_ar: string; name_en: string; at: number };
 
@@ -21,8 +21,12 @@ const write = (k: string, v: unknown) => {
   } catch {}
 };
 
-export const getIdentity = () => read<Identity>("dot.me", { phone: "", code: "", name: "" });
-export const setIdentity = (v: Identity | null) => write("dot.me", v);
+export const getIdentity = (): Identity => {
+  const me = read<Identity>("dot.me", { phone: "", code: "", name: "" });
+  // Codes are 6 digits now; an old saved 4-digit code no longer works, so it is dropped (oldCode says it happened).
+  return /^\d{6}$/.test(me.code ?? "") ? me : { ...me, code: "", oldCode: /^\d{4}$/.test(me.code ?? "") };
+};
+export const setIdentity = (v: Identity | null) => write("dot.me", v ? { phone: v.phone, code: v.code, name: v.name } : null);
 
 export const getMyOrders = () => read<MyOrder[]>("dot.orders", []).filter((o) => Date.now() - o.at < 12 * 3600_000);
 export const addMyOrder = (id: string) => write("dot.orders", [{ id, at: Date.now() }, ...getMyOrders()].slice(0, 20));

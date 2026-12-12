@@ -109,13 +109,13 @@ begin
   assert jsonb_array_length(owner_fee_checks(current_date - 1, current_date + 1)) >= 1, 'owner sees the mismatch';
 
   -- Open-ended booking holds the room and says so.
-  r := customer_book2('01099990009', 'Open', room, (select id from room_modes where active and not staff_only and place_scope <> 'area' order by sort limit 1), now() + interval '3 days', 60, true, null, '');
+  r := customer_book3('01099990009', (select code from customers where phone = '01099990009'), 'Open', room, (select id from room_modes where active and not staff_only and place_scope <> 'area' order by sort limit 1), now() + interval '3 days', 60, true, null, '');
   assert (select open_ended and duration_minutes = 720 from bookings where id = (r->>'booking_id')::uuid), 'open-ended booking stored';
   -- Staff-only modes (PlayStation) can't be booked by customers. (Seed runs after migrations, so mark it here.)
   update room_modes set staff_only = true where name_en ilike '%playstation%';
   ok := false;
   begin
-    perform customer_book2('01099990010', 'PS', room, (select id from room_modes where staff_only limit 1), now() + interval '4 days', 60, false, null, '');
+    perform customer_book3('01099990010', (select code from customers where phone = '01099990010'), 'PS', room, (select id from room_modes where staff_only limit 1), now() + interval '4 days', 60, false, null, '');
   exception when others then ok := sqlerrm = 'staff_only_mode';
   end;
   assert ok, 'customer cannot book a staff-only mode';
@@ -131,12 +131,12 @@ begin
 
   -- Events: seats are capped; signing up again changes the seats instead of adding.
   insert into events (id, title_ar, title_en, starts_at, capacity) values (ev, 'تجربة', 'E2E', now() + interval '1 day', 3);
-  r := customer_event_signup(ev, '01099990003', 'Guest', 2, '', true);
+  r := customer_event_signup2(ev, '01099990003', (select code from customers where phone = '01099990003'), 'Guest', 2, '', true);
   assert (r->>'seats_left')::int = 1, 'seats left after sign-up';
-  r := customer_event_signup(ev, '01099990003', 'Guest', 3, '', false);
+  r := customer_event_signup2(ev, '01099990003', (select code from customers where phone = '01099990003'), 'Guest', 3, '', false);
   assert (r->>'seats_left')::int = 0 and (r->>'updated')::boolean, 'same person updates their seats';
   begin
-    perform customer_event_signup(ev, '01099990004', 'Other', 1, '', false);
+    perform customer_event_signup2(ev, '01099990004', (select code from customers where phone = '01099990004'), 'Other', 1, '', false);
     ok := false;
   exception when others then ok := sqlerrm = 'event_full'; end;
   assert ok, 'a full event refuses';
@@ -326,8 +326,8 @@ begin
   -- Event: signed-up guests, from 2 hours before the start.
   insert into events (id, title_ar, title_en, starts_at, place_id) values (ev, 'ليلة', 'Night', now() + interval '1 hour', null);
   insert into events (id, title_ar, title_en, starts_at) values (ev2, 'بكرة', 'Tomorrow', now() + interval '2 days');
-  g := customer_event_signup(ev, '01066660004', 'Guest', 1, '', false);
-  perform customer_event_signup(ev2, '01066660004', 'Guest', 1, '', false);
+  g := customer_event_signup2(ev, '01066660004', (select code from customers where phone = '01066660004'), 'Guest', 1, '', false);
+  perform customer_event_signup2(ev2, '01066660004', (select code from customers where phone = '01066660004'), 'Guest', 1, '', false);
   insert into custom_menu_targets (menu_id, kind, ref_id) values (menu, 'event', ev);
   r := customer_menus2('01066660004', (select code from customers where phone = '01066660004'), null);
   assert exists (select 1 from jsonb_array_elements(r->'menus') x where x->>'id' = menu::text), 'event guest sees the event menu';
@@ -697,5 +697,60 @@ begin
 
   raise notice 'security tests: all passed';
 end $sec$;
+
+-- The two gaps left: bookings and event sign-ups need the code for a known phone; codes are 6 digits only.
+do $gaps$
+declare r jsonb; ok boolean; c1 text; room uuid; mode uuid; ev uuid := gen_random_uuid(); i int;
+begin
+  perform set_config('role', 'postgres', true);
+  select id into room from places where kind = 'room' and active order by sort limit 1;
+  select id into mode from room_modes where active and not staff_only and place_scope <> 'area' order by sort limit 1;
+  insert into events (id, title_ar, title_en, starts_at, capacity) values (ev, 'فجوة', 'Gaps', now() + interval '1 day', 10);
+  assert not exists (select 1 from customers where code !~ '^[0-9]{6}$'), 'no short codes left';
+  ok := false;
+  begin
+    update customers set code = '1234' where id = (select id from customers limit 1);
+  exception when check_violation then ok := true; end;
+  assert ok, 'a 4-digit code can no longer be stored';
+  perform set_config('role', 'anon', true);
+
+  -- New phone books with no code and gets one; then that phone needs it.
+  r := customer_book3('01033330001', null, 'New', room, mode, now() + interval '10 days', 60, false, null, '');
+  c1 := r->>'customer_code';
+  assert r->>'booking_id' is not null and c1 ~ '^[0-9]{6}$', format('new phone books and gets a code: %s', r);
+  r := customer_book3('01033330001', null, 'Stranger', room, mode, now() + interval '11 days', 60, false, null, '');
+  assert r->>'error' = 'code_required', format('known phone alone cannot book: %s', r);
+  r := customer_book2('01033330001', 'Old app', room, mode, now() + interval '11 days', 60, false, null, '');
+  assert r->>'error' = 'code_required', format('old booking call also asks for the code: %s', r);
+  r := customer_book3('01033330001', '999999', 'Stranger', room, mode, now() + interval '11 days', 60, false, null, '');
+  assert r->>'error' = 'customer_not_found', 'wrong code cannot book';
+  r := customer_book3('01033330001', c1, '', room, mode, now() + interval '11 days', 60, false, null, '');
+  assert r->>'booking_id' is not null, format('phone and code book: %s', r);
+  r := customer_book2('01033330002', 'Old app new phone', room, mode, now() + interval '12 days', 60, false, null, '');
+  assert r->>'booking_id' is not null, 'old booking call still works for a new phone';
+
+  -- Event sign-ups: same rule.
+  r := customer_event_signup2(ev, '01033330001', null, 'Stranger', 1, '', false);
+  assert r->>'error' = 'code_required', format('known phone alone cannot sign up: %s', r);
+  r := customer_event_signup(ev, '01033330001', 'Old app', 1, '', false);
+  assert r->>'error' = 'code_required', 'old sign-up call also asks for the code';
+  r := customer_event_signup2(ev, '01033330001', c1, 'Guest', 2, '', false);
+  assert (r->>'ok')::boolean, format('phone and code sign up: %s', r);
+  r := customer_event_signup2(ev, '01033330003', null, 'Brand new', 1, '', false);
+  assert r->>'customer_code' ~ '^[0-9]{6}$', 'new phone signs up and gets a code';
+
+  -- Wrong codes on cancel-my-seat are counted and stop after 8 (one wrong booking try above, seven here).
+  for i in 1..7 loop
+    r := customer_event_cancel(ev, '01033330001', '000000');
+    assert r->>'error' = 'customer_not_found', format('wrong code refused: %s', r);
+  end loop;
+  r := customer_event_cancel(ev, '01033330001', c1);
+  assert r->>'error' = 'too_many_attempts', format('cancel locks after 8 wrong codes: %s', r);
+  r := customer_book3('01033330001', c1, '', room, mode, now() + interval '13 days', 60, false, null, '');
+  assert r->>'error' = 'too_many_attempts', 'and booking is locked for that phone too';
+
+  perform set_config('role', 'postgres', true);
+  raise notice 'code gap tests: all passed';
+end $gaps$;
 
 rollback;
