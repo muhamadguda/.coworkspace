@@ -6,7 +6,8 @@ import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { round2 } from "@/lib/billing";
 import type { CartLine, Catalog, ChosenOption, MenuItem, OrderStatus } from "@/lib/types";
-import { Button, Card, Empty, Field, Input, Pill, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { addMyOrder, getFavorites, getIdentity, getLastOrder, getMyOrders, setIdentity, setLastOrder, setQrPlace, toggleFavorite, subscribeSaved, type QrPlace } from "./local";
 import { NotifyButton } from "@/components/NotifyButton";
 
@@ -58,7 +59,17 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
     }
     return m;
   }, [publicCatalog.items, catalog.items, exclusive]);
-  const cats = catalog.categories.filter((c) => itemsByCat.get(c.id)?.length);
+  const [q, setQ] = useState("");
+  const searching = !!q.trim();
+  const hit = (i: MenuItem) => matchesSearch(q, i.name_ar, i.name_en, i.desc_ar, i.desc_en);
+  const allCats = catalog.categories.filter((c) => itemsByCat.get(c.id)?.length);
+  const catItems = (id: string) => {
+    const c = allCats.find((x) => x.id === id);
+    const list = itemsByCat.get(id) ?? [];
+    return !searching || (c && matchesSearch(q, c.name_ar, c.name_en)) ? list : list.filter(hit);
+  };
+  const cats = searching ? allCats.filter((c) => catItems(c.id).length) : allCats;
+  const showSearch = catalog.items.length > SEARCH_MIN;
   // Items that sold out while sitting in the cart drop out automatically.
   const cart = rawCart.filter((l) => catalog.items.find((i) => i.id === l.menu_item_id)?.available);
   const priceOf = (id: string) => catalog.items.find((i) => i.id === id)?.price ?? 0;
@@ -120,15 +131,18 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
         </Card>
       ) : null}
 
-      {favItems.length ? (
+      {favItems.length && !searching ? (
         <section className="grid gap-3">
           <h2 className="font-display text-2xl font-bold">{t("c.favs")}</h2>
           <div className="grid gap-3 sm:grid-cols-2">{favItems.map(card)}</div>
         </section>
       ) : null}
 
-      {cats.length > 1 ? (
-        <div className="sticky top-[104px] z-20 -mx-4 px-4 py-2 bg-bg/95 backdrop-blur flex gap-2 overflow-x-auto">
+      {allCats.length > 1 || showSearch ? (
+        <div className="sticky top-[104px] z-20 -mx-4 px-4 py-2 bg-bg/95 backdrop-blur grid gap-2">
+          {showSearch ? <SearchInput id="menu-search" value={q} onChange={setQ} placeholder={t("c.searchMenu")} /> : null}
+          {allCats.length > 1 && !searching ? (
+          <div className="flex gap-2 overflow-x-auto">
           {cats.map((c) => (
             <button
               key={c.id}
@@ -142,11 +156,13 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
               {n(c)}
             </button>
           ))}
+          </div>
+          ) : null}
         </div>
       ) : null}
 
       {mine?.menus.map((m) => {
-        const list = m.item_ids.map((id) => catalog.items.find((i) => i.id === id)).filter(Boolean) as MenuItem[];
+        const list = (m.item_ids.map((id) => catalog.items.find((i) => i.id === id)).filter(Boolean) as MenuItem[]).filter((i) => !searching || matchesSearch(q, m.name_ar, m.name_en) || hit(i));
         if (!list.length) return null;
         return (
           <section key={m.id} className="grid gap-3">
@@ -158,13 +174,14 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
         );
       })}
 
-      {cats.length === 0 && !mine?.menus.length ? <Empty>{t("common.none")}</Empty> : null}
+      {cats.length === 0 && !mine?.menus.length && !searching ? <Empty>{t("common.none")}</Empty> : null}
+      {searching && !cats.length && !mine?.menus.some((m) => matchesSearch(q, m.name_ar, m.name_en) || m.item_ids.some((id) => { const i = catalog.items.find((x) => x.id === id); return !!i && hit(i); })) ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : null}
 
       {cats.map((c) => (
         <section key={c.id} ref={(el) => { sectionRefs.current[c.id] = el; }} className="grid gap-3 scroll-mt-40">
           <h2 className="font-display text-2xl font-bold">{n(c)}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            {itemsByCat.get(c.id)!.map(card)}
+            {catItems(c.id).map(card)}
           </div>
         </section>
       ))}

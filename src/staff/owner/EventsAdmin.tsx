@@ -8,7 +8,8 @@ import { dotQrSvg } from "@/lib/dotqr";
 import { downloadCsv, intlPhone } from "@/lib/csv";
 import { openWhatsApp, waNumber } from "@/lib/phone";
 import { printHtml } from "@/lib/print";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Select, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Select, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { uuid } from "../store";
 import { customerOrigin } from "@/lib/site";
 import { useNow, useOnline, useSnap } from "../hooks";
@@ -52,6 +53,7 @@ export function EventsAdmin() {
   const [edit, setEdit] = useState<Partial<EventRow> | null>(null);
   const [viewing, setViewing] = useState<EventRow | null>(null);
   const [announcing, setAnnouncing] = useState<EventRow | null>(null);
+  const [q, setQ] = useState("");
 
   const load = useCallback(() => {
     const sb = supabase();
@@ -78,6 +80,7 @@ export function EventsAdmin() {
   const upcoming = (events ?? []).filter((e) => Date.parse(e.ends_at ?? e.starts_at) + 3 * 3600_000 > now).reverse();
   const past = (events ?? []).filter((e) => !upcoming.includes(e));
   const upcomingIds = new Set(upcoming.map((e) => e.id));
+  const pastShown = past.filter((e) => matchesSearch(q, e.title_ar, e.title_en, e.starts_at.slice(0, 10)));
   const taken = (id: string) => signups.filter((s) => s.event_id === id && s.status !== "cancelled").reduce((a, s) => a + s.seats, 0);
 
   const row = (e: EventRow) => (
@@ -114,7 +117,8 @@ export function EventsAdmin() {
       {past.length ? (
         <Card className="p-4 grid gap-3">
           <SectionTitle>{t("ev.past")}</SectionTitle>
-          <div className="divide-y-2 divide-line">{past.map(row)}</div>
+          {past.length > SEARCH_MIN ? <SearchInput id="events-past-search" value={q} onChange={setQ} /> : null}
+          {pastShown.length ? <div className="divide-y-2 divide-line">{pastShown.map(row)}</div> : <Empty>{t("common.noMatch", { q: q.trim() })}</Empty>}
         </Card>
       ) : null}
       {edit ? <EventEditor edit={edit} setEdit={setEdit} onSaved={() => { setEdit(null); void load(); }} /> : null}
@@ -269,6 +273,9 @@ function SignupsSheet({ e, list, onClose, onChanged }: { e: EventRow; list: Sign
     </style></head><body><div class="wrap"><h1>${esc(e.title_ar)}</h1><h2>${esc(e.title_en)}</h2><div class="when">${esc(when)}</div><div class="qr">${qr}</div><div class="cta">${esc(t("ev.scanToJoin"))} · Scan to save your seat</div><div class="brand">dots · dotswork.space/events</div></div></body></html>`);
   }
 
+  const [find, setFind] = useState("");
+  const shown = list.filter((s) => matchesSearch(find, s.customers?.name, s.customers?.phone, s.note));
+
   function exportCsv() {
     downloadCsv(`dot-event-${e.starts_at.slice(0, 10)}.csv`, ["name", "phone", "seats", "status", "note", "signed_up"], list.map((s) => [s.customers?.name ?? "", s.customers ? intlPhone(waNumber(s.customers.phone)) : "", s.seats, s.status, s.note, s.created_at.slice(0, 16).replace("T", " ")]));
   }
@@ -282,9 +289,11 @@ function SignupsSheet({ e, list, onClose, onChanged }: { e: EventRow; list: Sign
         <Pill tone="accent"><span className="num">{seats}{e.capacity != null ? ` / ${e.capacity}` : ""}</span> {t("ev.seatsShort")}</Pill>
         <Pill><span className="num">{going.length}</span> {t("ev.people")}</Pill>
       </div>
-      {list.length ? (
+      {list.length > SEARCH_MIN ? <SearchInput id="signups-search" value={find} onChange={setFind} placeholder={t("cu.search")} /> : null}
+      {list.length && !shown.length ? <Empty>{t("common.noMatch", { q: find.trim() })}</Empty> : null}
+      {shown.length ? (
         <ul className="divide-y-2 divide-line">
-          {list.map((s) => (
+          {shown.map((s) => (
             <li key={s.id} className={cx("py-2 flex flex-wrap items-center justify-between gap-2", s.status === "cancelled" && "opacity-50")}>
               <span className="grid min-w-0">
                 <span className="font-semibold">{s.customers?.name || "—"} · <span className="num">×{s.seats}</span></span>
@@ -299,7 +308,7 @@ function SignupsSheet({ e, list, onClose, onChanged }: { e: EventRow; list: Sign
             </li>
           ))}
         </ul>
-      ) : (
+      ) : list.length ? null : (
         <Empty>{t("ev.noSignups")}</Empty>
       )}
     </Sheet>

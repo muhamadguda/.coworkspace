@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, supabase } from "@/lib/supabase";
 import type { Category, MenuItem, OptionGroup } from "@/lib/types";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Select, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Select, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
+import { matchesSearch } from "@/lib/search";
 import { SectionNav } from "../SectionNav";
 import { dispatch, refresh, uuid } from "../store";
 import { useOnline, useSnap } from "../hooks";
@@ -18,7 +19,11 @@ export function MenuAdmin() {
   const online = useOnline();
   const [editCat, setEditCat] = useState<Partial<Category> | null>(null);
   const [editItem, setEditItem] = useState<Partial<MenuItem> | null>(null);
+  const [q, setQ] = useState("");
   const cats = [...snap.categories].sort((a, b) => a.sort - b.sort);
+  const searching = !!q.trim();
+  const hit = (i: MenuItem) => matchesSearch(q, i.name_ar, i.name_en, i.desc_ar, i.desc_en);
+  const shownCats = searching ? cats.filter((c) => matchesSearch(q, c.name_ar, c.name_en) || snap.items.some((i) => i.category_id === c.id && hit(i))) : cats;
 
   return (
     <div className="grid gap-5">
@@ -26,10 +31,13 @@ export function MenuAdmin() {
       <SectionTitle action={<div className="flex gap-2"><Button size="sm" onClick={() => setEditCat({ name_ar: "", name_en: "", sort: cats.length + 1, active: true })}>{t("m.newCategory")}</Button><Button size="sm" variant="accent" disabled={!cats.length} onClick={() => setEditItem({ category_id: cats[0]?.id, name_ar: "", name_en: "", desc_ar: "", desc_en: "", price: 0, options: [], available: true, active: true, sort: 0, image_url: null })}>{t("m.newItem")}</Button></div>}>
         {t("s.nav.menu")}
       </SectionTitle>
-      <SectionNav label={t("s.nav.menu")} items={cats.map((c) => ({ id: `m-cat-${c.id}`, label: n(c) }))} />
+      {snap.items.length ? <SearchInput id="menu-admin-search" value={q} onChange={setQ} /> : null}
+      {searching ? null : <SectionNav label={t("s.nav.menu")} items={cats.map((c) => ({ id: `m-cat-${c.id}`, label: n(c) }))} />}
       {cats.length === 0 ? <Empty>{t("common.none")}</Empty> : null}
-      {cats.map((c) => {
-        const items = snap.items.filter((i) => i.category_id === c.id).sort((a, b) => a.sort - b.sort);
+      {searching && !shownCats.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : null}
+      {shownCats.map((c) => {
+        const all = snap.items.filter((i) => i.category_id === c.id).sort((a, b) => a.sort - b.sort);
+        const items = searching && !matchesSearch(q, c.name_ar, c.name_en) ? all.filter(hit) : all;
         return (
           <section key={c.id} id={`m-cat-${c.id}`} className="grid gap-2">
             <div className="flex items-center justify-between gap-2">

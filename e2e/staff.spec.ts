@@ -69,3 +69,18 @@ test("a sale lowers stock, sells the item out at zero, and the owner sees it", a
   await expect(page.getByText("Today so far")).toBeVisible();
   await expect(page.getByText("Running low", { exact: true }).locator("..").getByText("Espresso")).toBeVisible();
 });
+
+test("owner searches the menu editor by item or category", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const search = page.locator("#menu-admin-search");
+  await search.fill("brownie");
+  await expect(page.getByText("براوني · Brownie")).toBeVisible();
+  await expect(page.getByText("شاي · Tea")).toHaveCount(0);
+  // A category name keeps the whole category.
+  await search.fill("snacks");
+  await expect(page.getByText("شيبسي · Chips")).toBeVisible();
+  await expect(page.getByText("براوني · Brownie")).toHaveCount(0);
+  await search.fill("zzzz");
+  await expect(page.getByText("No results for “zzzz”")).toBeVisible();
+});

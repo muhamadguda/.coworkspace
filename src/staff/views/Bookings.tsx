@@ -5,7 +5,8 @@ import { useI18n } from "@/lib/i18n";
 import { isOpenBooking, modeFits, rateFor } from "@/lib/pricing";
 import type { Booking } from "@/lib/types";
 import { openWhatsApp } from "@/lib/phone";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Segmented, Select, Sheet, Textarea } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Segmented, Select, Sheet, Textarea } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { customerById, placeById } from "../derive";
 import { dispatch, uuid } from "../store";
 import { useSnap } from "../hooks";
@@ -28,18 +29,29 @@ export function BookingsView() {
   const snap = useSnap();
   const [creating, setCreating] = useState(false);
   const pending = snap.bookings.filter((b) => b.status === "pending").sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-  const upcoming = snap.bookings.filter((b) => b.status === "confirmed").sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const upcomingAll = snap.bookings.filter((b) => b.status === "confirmed").sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const [q, setQ] = useState("");
+  const searching = !!q.trim();
+  const hit = (b: Booking) => {
+    const c = customerById(snap, b.customer_id);
+    const p = placeById(snap, b.place_id);
+    return matchesSearch(q, c?.name, c?.phone, c?.code, p?.name_ar, p?.name_en, b.note);
+  };
+  const shownPending = pending.filter(hit);
+  const upcoming = upcomingAll.filter(hit);
+  const none = searching ? t("common.noMatch", { q: q.trim() }) : t("bk.none");
   return (
     <div className="grid gap-6">
+      {pending.length + upcomingAll.length > SEARCH_MIN ? <SearchInput id="bookings-search" value={q} onChange={setQ} placeholder={t("cu.search")} /> : null}
       <section className="grid gap-3">
         <SectionTitle action={<Button size="sm" variant="accent" onClick={() => setCreating(true)}>{t("bk.new")}</Button>}>
           {t("bk.requests")} <span className="num">({pending.length})</span>
         </SectionTitle>
-        {pending.length ? <div className="grid gap-3 md:grid-cols-2">{pending.map((b) => <BookingCard key={b.id} b={b} />)}</div> : <Empty>{t("bk.none")}</Empty>}
+        {shownPending.length ? <div className="grid gap-3 md:grid-cols-2">{shownPending.map((b) => <BookingCard key={b.id} b={b} />)}</div> : <Empty>{none}</Empty>}
       </section>
       <section className="grid gap-3">
         <SectionTitle>{t("bk.upcoming")}</SectionTitle>
-        {upcoming.length ? <div className="grid gap-3 md:grid-cols-2">{upcoming.map((b) => <BookingCard key={b.id} b={b} />)}</div> : <Empty>{t("bk.none")}</Empty>}
+        {upcoming.length ? <div className="grid gap-3 md:grid-cols-2">{upcoming.map((b) => <BookingCard key={b.id} b={b} />)}</div> : <Empty>{none}</Empty>}
       </section>
       {creating ? <NewBooking onClose={() => setCreating(false)} /> : null}
     </div>

@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, supabase } from "@/lib/supabase";
 import type { MenuItem } from "@/lib/types";
-import { Button, Card, Empty, Input, Pill, SectionTitle, Toggle, cx, useToast } from "@/components/ui";
+import { Button, Card, Empty, Input, Pill, SearchInput, SectionTitle, Toggle, cx, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { refresh } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
 import { isLowStock } from "../derive";
@@ -28,6 +29,8 @@ export function InventoryView() {
     .sort((a, b) => (a.stock_qty ?? 0) - (a.low_stock_at ?? 0) - ((b.stock_qty ?? 0) - (b.low_stock_at ?? 0)) || n(a).localeCompare(n(b)));
   const out = tracked.filter((i) => (i.stock_qty ?? 0) <= 0).length;
   const low = tracked.filter((i) => isLowStock(i) && (i.stock_qty ?? 0) > 0).length;
+  const [q, setQ] = useState("");
+  const shown = tracked.filter((i) => matchesSearch(q, i.name_ar, i.name_en));
 
   return (
     <div className="grid gap-4">
@@ -41,20 +44,24 @@ export function InventoryView() {
       {tracked.length === 0 ? (
         <Empty>{isOwner ? t("inv.emptyOwner") : t("inv.empty")}</Empty>
       ) : (
-        <Card className="divide-y-2 divide-line">
-          {tracked.map((i) => {
-            const q = i.stock_qty ?? 0;
+        <>
+        {tracked.length > SEARCH_MIN ? <SearchInput id="inventory-search" value={q} onChange={setQ} /> : null}
+        {!shown.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : null}
+        <Card className={cx("divide-y-2 divide-line", !shown.length && "hidden")}>
+          {shown.map((i) => {
+            const qty = i.stock_qty ?? 0;
             return (
               <div key={i.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                 <span className="font-semibold flex-1 min-w-32">{n(i)}</span>
-                <span className={cx("num text-xl font-bold min-w-12 text-end", q <= 0 ? "text-busy" : isLowStock(i) && "text-warn")}>{q}</span>
-                {q <= 0 ? <Pill tone="busy">{t("sk.out")}</Pill> : isLowStock(i) ? <Pill tone="warn">{t("sk.low")}</Pill> : <Pill tone="free">{t("inv.ok")}</Pill>}
+                <span className={cx("num text-xl font-bold min-w-12 text-end", qty <= 0 ? "text-busy" : isLowStock(i) && "text-warn")}>{qty}</span>
+                {qty <= 0 ? <Pill tone="busy">{t("sk.out")}</Pill> : isLowStock(i) ? <Pill tone="warn">{t("sk.low")}</Pill> : <Pill tone="free">{t("inv.ok")}</Pill>}
                 {isOwner ? <LowAt item={i} /> : null}
                 <Button size="sm" variant="primary" onClick={() => setStocking(i)}>{t("sk.restock")} / {t("sk.count")}</Button>
               </div>
             );
           })}
         </Card>
+        </>
       )}
       {stocking ? <StockSheet item={stocking} onClose={() => setStocking(null)} /> : null}
       <IngredientsSection />
@@ -83,11 +90,13 @@ function ChooseItems({ items }: { items: MenuItem[] }) {
   const save = useSaveItem();
   const snap = useSnap();
   const cats = [...snap.categories].sort((a, b) => a.sort - b.sort);
+  const [q, setQ] = useState("");
   return (
     <Card className="p-3 grid gap-3">
       {!online ? <p className="text-busy font-semibold text-sm">{t("m.onlineOnly")}</p> : null}
+      {items.length > SEARCH_MIN ? <SearchInput id="inventory-choose-search" value={q} onChange={setQ} /> : null}
       {cats.map((c) => {
-        const list = items.filter((i) => i.category_id === c.id);
+        const list = items.filter((i) => i.category_id === c.id && (matchesSearch(q, c.name_ar, c.name_en) || matchesSearch(q, i.name_ar, i.name_en)));
         if (!list.length) return null;
         return (
           <div key={c.id} className="grid gap-1.5">

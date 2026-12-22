@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { round2 } from "@/lib/billing";
 import type { MenuItem } from "@/lib/types";
-import { Button, Input, Pill, Sheet, cx, useToast } from "@/components/ui";
+import { Button, Input, Pill, SearchInput, Sheet, cx, useToast } from "@/components/ui";
+import { matchesSearch } from "@/lib/search";
 import { dispatch, uuid } from "../store";
 import { useSnap } from "../hooks";
 import type { ItemInput } from "../reducer";
@@ -21,7 +22,9 @@ export function OrderPad({ billId, title, open, onClose }: { billId: string; tit
   const [lines, setLines] = useState<Line[]>([]);
   const [picking, setPicking] = useState<MenuItem | null>(null);
   const [sel, setSel] = useState<Record<string, string>>({});
-  const items = useMemo(() => snap.items.filter((i) => i.active && i.category_id === cat), [snap.items, cat]);
+  const [q, setQ] = useState("");
+  const searching = !!q.trim();
+  const items = snap.items.filter((i) => i.active && (searching ? cats.some((c) => c.id === i.category_id) && matchesSearch(q, i.name_ar, i.name_en) : i.category_id === cat));
   const total = round2(lines.reduce((a, l) => a + l.qty * (snap.items.find((i) => i.id === l.menu_item_id)?.price ?? 0), 0));
 
   function addLine(item: MenuItem, options: { group_id: string; choice_id: string }[]) {
@@ -65,7 +68,8 @@ export function OrderPad({ billId, title, open, onClose }: { billId: string; tit
         </Button>
       }
     >
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <SearchInput id="order-pad-search" value={q} onChange={setQ} />
+      <div className={cx("flex gap-1.5 overflow-x-auto pb-1", searching && "hidden")}>
         {cats.map((c) => (
           <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cx("h-10 px-3 shrink-0 rounded-[2px] border-2 font-semibold text-sm", cat === c.id ? "bg-strong text-bg border-strong" : "bg-surface border-line")}>
             {n(c)}
@@ -83,6 +87,7 @@ export function OrderPad({ billId, title, open, onClose }: { billId: string; tit
           </button>
         ))}
       </div>
+      {searching && !items.length ? <p className="text-sm text-muted">{t("common.noMatch", { q: q.trim() })}</p> : null}
       {lines.length ? (
         <ul className="grid gap-1.5 border-t-2 border-line pt-3">
           {lines.map((l) => (

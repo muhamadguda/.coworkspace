@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { rpc, supabase } from "@/lib/supabase";
 import { round2 } from "@/lib/billing";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Select, Toggle, cx } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Select, Toggle, cx } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { StationStatement } from "./StationStatement";
 import { Members, Step, gotoTab, useOwnerMenus, type CustomMenu, type Db, type Run, type Station } from "./CustomMenusAdmin";
 
@@ -15,8 +16,10 @@ export function StationsAdmin() {
   const [name, setName] = useState("");
   const [menu, setMenu] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [q, setQ] = useState("");
 
   if (!data) return <Empty>{t("common.loading")}</Empty>;
+  const shownStations = data.stations.filter((s) => matchesSearch(q, s.name));
   const create = async () => {
     let id: string | null = null;
     const ok = await run(async () => {
@@ -52,7 +55,9 @@ export function StationsAdmin() {
       </Card>
 
       {data.stations.length === 0 ? <Empty>{t("st.none")}</Empty> : null}
-      {data.stations.map((s) => (
+      {data.stations.length > SEARCH_MIN ? <SearchInput id="stations-search" value={q} onChange={setQ} /> : null}
+      {data.stations.length && !shownStations.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : null}
+      {shownStations.map((s) => (
         <StationCard
           key={s.id}
           s={s}

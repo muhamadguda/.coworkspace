@@ -1,5 +1,6 @@
 import { businessDay, computeRoomFee, round2 } from "@/lib/billing";
 import type { Bill, Booking, Customer, CustomerBundle, Order, OrderItem, Place, Session, Snapshot } from "@/lib/types";
+import { matchesSearch, normalizeSearch } from "@/lib/search";
 import { itemsTotalFor } from "./reducer";
 
 export const activeSessionAt = (s: Snapshot, placeId: string) => s.sessions.find((x) => x.place_id === placeId && x.status === "active");
@@ -72,11 +73,11 @@ export function upcomingBookingFor(s: Snapshot, placeId: string, now: Date, with
 }
 
 export function searchCustomers(s: Snapshot, q: string, limit = 20): Customer[] {
-  const query = q.trim().toLowerCase();
+  const query = normalizeSearch(q);
   if (!query) return [];
   const digits = query.replace(/\D/g, "");
   return s.customers
-    .filter((c) => (digits && (c.phone.includes(digits) || c.code === digits)) || (c.name && c.name.toLowerCase().includes(query)))
+    .filter((c) => (digits && (c.phone.includes(digits) || c.code === digits)) || (!!c.name && matchesSearch(query, c.name)))
     .slice(0, limit);
 }
 

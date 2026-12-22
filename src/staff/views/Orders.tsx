@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { MenuItem, Order } from "@/lib/types";
 import { openWhatsApp } from "@/lib/phone";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Sheet, cx } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Sheet, cx } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { customerById, isLowStock, itemsOf, openBillOfCustomer, orderTotal, placeById } from "../derive";
 import { StockSheet } from "../components/StockSheet";
 import { dispatch, uuid } from "../store";
@@ -41,13 +42,17 @@ function Availability() {
   const tracked = snap.items.filter((i) => i.active && i.track_stock).sort((a, b) => (a.stock_qty ?? 0) - (a.low_stock_at ?? 0) - ((b.stock_qty ?? 0) - (b.low_stock_at ?? 0)));
   const low = tracked.filter(isLowStock);
   const [stocking, setStocking] = useState<MenuItem | null>(null);
+  const [q, setQ] = useState("");
+  const active = snap.items.filter((i) => i.active);
+  const hit = (i: MenuItem) => matchesSearch(q, i.name_ar, i.name_en);
   return (
     <section className="grid gap-3">
+      {active.length > SEARCH_MIN ? <SearchInput id="availability-search" value={q} onChange={setQ} /> : null}
       {tracked.length ? (
         <div className="grid gap-2">
           <SectionTitle>{t("sk.adjust")} {low.length ? <Pill tone="warn">{t("sk.lowList")}: <span className="num">{low.length}</span></Pill> : null}</SectionTitle>
           <div className="flex flex-wrap gap-1.5">
-            {tracked.map((i) => (
+            {tracked.filter(hit).map((i) => (
               <button key={i.id} type="button" onClick={() => setStocking(i)}
                 className={cx("h-10 px-3 inline-flex items-center gap-2 rounded-[2px] border-2 text-sm font-semibold", (i.stock_qty ?? 0) <= 0 ? "border-busy bg-busy-bg text-busy" : isLowStock(i) ? "border-warn" : "border-line bg-surface")}>
                 <span className="truncate max-w-40">{n(i)}</span>
@@ -63,7 +68,7 @@ function Availability() {
       </SectionTitle>
       {open ? (
         <Card className="p-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {snap.items.filter((i) => i.active).map((i) => (
+          {active.filter(hit).map((i) => (
             <button
               key={i.id}
               type="button"
@@ -77,7 +82,7 @@ function Availability() {
           ))}
         </Card>
       ) : soldOut.length ? (
-        <div className="flex flex-wrap gap-1.5">{soldOut.map((i) => <Pill key={i.id} tone="busy">{n(i)}</Pill>)}</div>
+        <div className="flex flex-wrap gap-1.5">{soldOut.filter(hit).map((i) => <Pill key={i.id} tone="busy">{n(i)}</Pill>)}</div>
       ) : null}
     </section>
   );
