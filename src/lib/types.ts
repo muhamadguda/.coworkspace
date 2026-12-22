@@ -68,6 +68,8 @@ export type MenuItem = {
   stock_qty?: number;
   low_stock_at?: number;
   stock_auto_off?: boolean;
+  /** Set when the owner deleted an item that old bills still use: hidden everywhere, kept for history. */
+  archived_at?: string | null;
 };
 
 export type BundlePlan = { id: string; name_ar: string; name_en: string; hours: number; price: number; valid_days: number; mode_id: string | null; active?: boolean; sort?: number };

@@ -490,6 +490,10 @@ export const dict = {
   "m.groupName": ["اسم الاختيار", "Option name"],
   "m.choiceName": ["البديل", "Choice"],
   "m.soldOutToggle": ["خلصان", "Sold out"],
+  "m.deleteConfirm": ["تمسح الصنف ده من المنيو؟", "Delete this item from the menu?"],
+  "m.deleteYes": ["أيوه، امسح", "Yes, delete"],
+  "m.deleted": ["الصنف اتمسح.", "Item deleted."],
+  "m.archived": ["الصنف اتشال من المنيو. الفواتير القديمة لسه فيها اسمه.", "Item removed from the menu. Old bills still show it."],
   "m.onlineOnly": ["التعديل ده محتاج نت.", "Editing needs an internet connection."],
 
   // owner: settings
