@@ -22,7 +22,8 @@ export function MenuAdmin() {
   const [q, setQ] = useState("");
   const cats = [...snap.categories].sort((a, b) => a.sort - b.sort);
   const searching = !!q.trim();
-  const hit = (i: MenuItem) => matchesSearch(q, i.name_ar, i.name_en, i.desc_ar, i.desc_en);
+  // Deleted (archived) items never count as a match.
+  const hit = (i: MenuItem & { archived_at?: string | null }) => !i.archived_at && matchesSearch(q, i.name_ar, i.name_en, i.desc_ar, i.desc_en);
   const shownCats = searching ? cats.filter((c) => matchesSearch(q, c.name_ar, c.name_en) || snap.items.some((i) => i.category_id === c.id && hit(i))) : cats;
 
   return (
@@ -36,8 +37,8 @@ export function MenuAdmin() {
       {cats.length === 0 ? <Empty>{t("common.none")}</Empty> : null}
       {searching && !shownCats.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : null}
       {shownCats.map((c) => {
-        const all = snap.items.filter((i) => i.category_id === c.id).sort((a, b) => a.sort - b.sort);
-        const items = searching && !matchesSearch(q, c.name_ar, c.name_en) ? all.filter(hit) : all;
+        const items = snap.items.filter((i) => i.category_id === c.id).sort((a, b) => a.sort - b.sort);
+        const rows = searching && !matchesSearch(q, c.name_ar, c.name_en) ? items.filter(hit) : items;
         return (
           <section key={c.id} id={`m-cat-${c.id}`} className="grid gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -45,7 +46,7 @@ export function MenuAdmin() {
               <Button size="sm" variant="ghost" onClick={() => setEditCat(c)}>{t("common.edit")}</Button>
             </div>
             <Card className="divide-y-2 divide-line">
-              {items.map((i) => (
+              {rows.map((i) => (
                 <div key={i.id} className={cx("flex flex-wrap items-center gap-3 px-3 py-2", !i.active && "opacity-50")}>
                   {i.image_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -59,7 +60,7 @@ export function MenuAdmin() {
                   <Button size="sm" onClick={() => setEditItem(i)}>{t("common.edit")}</Button>
                 </div>
               ))}
-              {!items.length ? <div className="px-3 py-3 text-sm text-muted">{t("common.none")}</div> : null}
+              {!rows.length ? <div className="px-3 py-3 text-sm text-muted">{t("common.none")}</div> : null}
             </Card>
           </section>
         );
