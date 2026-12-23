@@ -15,6 +15,8 @@ import { isTakeaway, whoLabel } from "@/lib/takeaway";
 
 type T = (k: DictKey, v?: Record<string, string | number>) => string;
 
+const fmtTime = (iso: string, lang: Lang) =>
+  new Date(iso).toLocaleTimeString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" });
 const fmtDate = (iso: string, lang: Lang) =>
   new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { timeZone: "Africa/Cairo", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 
@@ -181,7 +183,20 @@ export function printDayReport(snap: Snapshot, day: string, lang: Lang, t: T, co
         { label: t("co.cash"), amount: st.byMethod.cash },
         { label: t("co.instapay"), amount: st.byMethod.instapay },
         { label: t("co.vf_cash"), amount: st.byMethod.vf_cash },
+        { label: t("d.payLater"), amount: st.payLater },
         ...st.outs.map((o) => ({ label: `${t("d.cashOut")}: ${o.reason}`, amount: -o.amount })),
+        // Every bill of the day, for the owner to look over.
+        ...snap.bills
+          .filter((b) => b.status === "closed" && b.business_day === day)
+          .sort((a, b) => (a.closed_at ?? "").localeCompare(b.closed_at ?? ""))
+          .map((b) => {
+            const pays = snap.payments.filter((p) => p.bill_id === b.id && !p.voided_at);
+            return {
+              label: `${b.closed_at ? fmtTime(b.closed_at, lang) : ""} ${whoLabel(customerById(snap, b.customer_id), t("bl.takeaway"))}`,
+              sub: [...pays.map((p) => `${t(`co.${p.method}` as DictKey)} ${formatMoney(p.amount)}`), ...(b.pay_later > 0 ? [`${t("d.payLater")} ${formatMoney(b.pay_later)}`] : [])].join(" · ") || undefined,
+              amount: b.total ?? 0,
+            };
+          }),
       ],
       totals: [
         { label: t("d.opening"), value: st.opening },

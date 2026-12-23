@@ -1347,6 +1347,22 @@ export const dict = {
   "sh.endSoon": ["ورديتك بتخلص {time}. اقفل الدرج وسلّم وسجّل خروج.", "Your shift ends at {time}. Close the till, hand off and clock out."],
   "sh.ended": ["ورديتك خلصت {time}. اقفل الدرج وسلّم وسجّل خروج.", "Your shift ended at {time}. Close the till, hand off and clock out."],
   "sh.goHandoff": ["سلّم الدرج", "Hand off"],
+  "db.title": ["كل فواتير وجلسات اليوم", "Every bill and session of the day"],
+  "db.day": ["اليوم", "Day"],
+  "db.staff": ["الموظف", "Staff"],
+  "db.everyone": ["الكل", "Everyone"],
+  "db.all": ["الكل", "All"],
+  "db.count": ["{n} فاتورة", "{n} bills"],
+  "db.none": ["مفيش فواتير بالفلتر ده.", "No bills match."],
+  "db.takeaway": ["تيك أواي", "Takeaway"],
+  "db.open": ["لسه مفتوحة", "Still open"],
+  "db.closedBy": ["قفلها {name}", "Closed by {name}"],
+  "db.openedBy": ["فتحها {name} الساعة {time}", "Opened by {name} at {time}"],
+  "db.roomFee": ["وقت المساحة", "Space time"],
+  "db.debt": ["سداد آجل", "Debt payment"],
+  "db.sessions": ["الجلسات", "Sessions"],
+  "db.noSessions": ["مفيش جلسات.", "No sessions."],
+  "db.by": ["بدأها {a} · قفلها {b}", "Started by {a} · ended by {b}"],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type DictKey = keyof typeof dict;
