@@ -84,3 +84,29 @@ test("owner searches the menu editor by item or category", async ({ page }) => {
   await search.fill("zzzz");
   await expect(page.getByText("No results for “zzzz”")).toBeVisible();
 });
+
+test("counter takeaway for a customer with a custom menu shows their menu and prices", async ({ page }) => {
+  const phone = "016" + String(Date.now()).slice(-8);
+  const owner = sql(`select user_id from staff_profiles where phone = '01000000001'`);
+  const asOwner = `select set_config('request.jwt.claims', json_build_object('sub', '${owner}', 'role', 'authenticated')::text, false);`;
+  const menu = sql(`insert into custom_menus (name_ar, name_en) values ('خاص', 'E2E pad menu') returning id`);
+  sql(`insert into custom_menu_items (menu_id, menu_item_id, price) select '${menu}', id, 7 from menu_items where name_en = 'Tea'`);
+  sql(`${asOwner} select public.owner_add_member('menu', '${menu}', '${phone}', 'Pad Customer');`);
+  const cust = sql(`select id from customers where phone = '${phone}'`);
+  const bill = crypto.randomUUID();
+  sql(`${asOwner} select public.staff_op3('{"id":"${crypto.randomUUID()}","type":"open_bill","payload":{"id":"${bill}","customer_id":"${cust}"}}'::jsonb);`);
+
+  await signIn(page);
+  const card = page.locator(`[data-bill="${bill}"]`);
+  await card.getByRole("button", { name: "Add items" }).click();
+  const pad = page.getByRole("dialog");
+  await expect(pad.locator("#order-pad-custom")).toHaveText("This customer's custom menu and prices");
+  const tea = pad.getByRole("button", { name: /^Tea/ });
+  await expect(tea).toBeVisible();
+  await expect(tea).toContainText("7");
+  await expect(pad.getByRole("button", { name: /^Espresso/ })).toHaveCount(0);
+  // Staff can still sell something off their menu, at the regular price.
+  await pad.locator("#order-pad-full").click();
+  await expect(pad.getByRole("button", { name: /^Espresso/ })).toBeVisible();
+  await expect(tea).toContainText("7");
+});

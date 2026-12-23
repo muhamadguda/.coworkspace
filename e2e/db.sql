@@ -817,4 +817,65 @@ begin
   raise notice 'menu delete tests: all passed';
 end $del$;
 
+-- Staff order pad: a bill's customer gets their own custom menu and prices, counter takeaway included.
+do $pad$
+declare uid uuid; pub uuid; other uuid; reg numeric; menu uuid; pmenu uuid; m jsonb; mona uuid; walkin uuid := gen_random_uuid(); bill uuid := gen_random_uuid();
+  ord uuid := gen_random_uuid(); r jsonb; tbl uuid; st jsonb; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id, price into pub, reg from menu_items where active and public and available and options = '[]'::jsonb and price > 5 order by sort limit 1;
+  select id into other from menu_items where active and public and available and options = '[]'::jsonb and id <> pub order by sort limit 1;
+
+  insert into custom_menus (name_ar, name_en) values ('خاص', 'Pad test menu') returning id into menu;
+  insert into custom_menu_items (menu_id, menu_item_id, price) values (menu, pub, 3);
+  m := owner_add_member('menu', menu, '01066660001', 'Pad');
+  select id into mona from customers where phone = '01066660001';
+
+  -- Assigned customer: only their menu, at their price, at the counter (no place).
+  r := staff_menus_for(mona, null);
+  assert (r->>'exclusive')::boolean, format('assigned customer gets their own menu: %s', r);
+  assert jsonb_array_length(r->'items') = 1 and r->'items'->0->>'id' = pub::text and (r->'items'->0->>'price')::numeric = 3, format('only their item at their price: %s', r);
+
+  -- Plain customer: regular menu.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', walkin, 'phone', '01066660009')));
+  r := staff_menus_for(walkin, null);
+  assert not (r->>'exclusive')::boolean and jsonb_array_length(r->'items') = 0, format('plain customer gets the regular menu: %s', r);
+
+  -- Counter takeaway bill: the staff order charges the custom price, other items the regular one.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', mona)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', ord,
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', pub, 'qty', 2, 'options', '[]'::jsonb, 'unit_price', 999),
+                               jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', other, 'qty', 1, 'options', '[]'::jsonb, 'unit_price', 0)))));
+  assert (select unit_price from order_items where order_id = ord and menu_item_id = pub) = 3, 'counter order pays the custom price, not what the device sent';
+  assert (select unit_price from order_items where order_id = ord and menu_item_id = other) = (select price from menu_items where id = other), 'item off their menu at the regular price';
+
+  -- A table menu adds to the regular menu there, with its price.
+  select id into tbl from places where kind = 'table' and active limit 1;
+  insert into custom_menus (name_ar, name_en) values ('ترابيزة', 'Pad table menu') returning id into pmenu;
+  insert into custom_menu_items (menu_id, menu_item_id, price) values (pmenu, other, 1);
+  insert into custom_menu_targets (menu_id, kind, ref_id) values (pmenu, 'place', tbl);
+  r := staff_menus_for(walkin, tbl);
+  assert not (r->>'exclusive')::boolean and exists (select 1 from jsonb_array_elements(r->'items') x where x->>'id' = other::text and (x->>'price')::numeric = 1), format('table menu adds its price: %s', r);
+  r := staff_menus_for(walkin, null);
+  assert jsonb_array_length(r->'items') = 0, 'table menu stays at the table';
+
+  -- Station member and the station account itself get the station menu at the counter.
+  st := owner_create_station('Pad desk', menu);
+  r := staff_menus_for((st->>'account_customer_id')::uuid, null);
+  assert (r->>'exclusive')::boolean and (r->'items'->0->>'price')::numeric = 3, format('station account gets the station menu: %s', r);
+
+  -- Staff only.
+  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  begin
+    perform staff_menus_for(mona, null);
+    ok := false;
+  exception when others then ok := sqlerrm = 'not_staff'; end;
+  assert ok, 'non-staff cannot read a customer menu';
+  perform set_config('role', 'postgres', true);
+  assert not has_function_privilege('anon', 'public.staff_menus_for(uuid, uuid)', 'execute'), 'anon cannot read a customer menu';
+  raise notice 'order pad menu tests: all passed';
+end $pad$;
+
 rollback;
