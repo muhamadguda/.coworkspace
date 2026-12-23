@@ -3,7 +3,7 @@
 // an op whose effect is already in the snapshot changes nothing.
 import { billTotals, businessDayAt, round2 } from "@/lib/billing";
 import { rateFor } from "@/lib/pricing";
-import type { Bill, ChosenOption, Order, OrderItem, Snapshot } from "@/lib/types";
+import type { Bill, ChosenOption, MenuItem, Order, OrderItem, Snapshot } from "@/lib/types";
 
 export type OpType =
   | "open_day"
@@ -31,6 +31,8 @@ export type OpType =
   | "booking_create"
   | "set_item_available"
   | "edit_item"
+  | "cancel_part"
+  | "edit_options"
   | "transfer_booker"
   | "sell_bundle"
   | "stock_adjust"
@@ -61,15 +63,20 @@ const patch = <T extends { id: string }>(arr: T[], id: string, f: (x: T) => Part
 
 export const resolveCustomer = (s: Snapshot, id: string) => s.aliases?.[id] ?? id;
 
+/** Picked choices with their names from the menu item; unknown ones are dropped. */
+export function chosenOptions(m: MenuItem, sel: { group_id: string; choice_id: string }[]): ChosenOption[] {
+  return sel.flatMap((o) => {
+    const g = m.options.find((x) => x.id === o.group_id);
+    const c = g?.choices.find((x) => x.id === o.choice_id);
+    return g && c ? [{ group_id: g.id, choice_id: c.id, group_ar: g.name_ar, group_en: g.name_en, choice_ar: c.name_ar, choice_en: c.name_en }] : [];
+  });
+}
+
 export function buildOrderItems(s: Snapshot, orderId: string, items: ItemInput[]): OrderItem[] {
   return items.flatMap((it, idx) => {
     const m = s.items.find((x) => x.id === it.menu_item_id);
     if (!m) return [];
-    const options: ChosenOption[] = (it.options ?? []).flatMap((o) => {
-      const g = m.options.find((x) => x.id === o.group_id);
-      const c = g?.choices.find((x) => x.id === o.choice_id);
-      return g && c ? [{ group_id: g.id, choice_id: c.id, group_ar: g.name_ar, group_en: g.name_en, choice_ar: c.name_ar, choice_en: c.name_en }] : [];
-    });
+    const options = chosenOptions(m, it.options ?? []);
     return [{ id: it.id ?? `${orderId}:${idx}`, order_id: orderId, menu_item_id: m.id, name_ar: m.name_ar, name_en: m.name_en, unit_price: typeof it.unit_price === "number" ? it.unit_price : m.price, qty: it.qty, options, note: it.note ?? "" }];
   });
 }
@@ -305,6 +312,24 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
           i.id !== p.item_id || i.voided_at ? i : q === 0 ? { ...i, voided_at: at, void_reason: p.reason } : { ...i, qty: q },
         ),
       };
+    }
+    case "cancel_part": {
+      // Cancel some of a line: it keeps the rest, and a removed line holds the cancelled count.
+      const it = s.order_items.find((i) => i.id === p.item_id);
+      const cut = Number(p.qty);
+      if (!it || it.voided_at || !(cut >= 1) || cut > it.qty || s.order_items.some((i) => i.id === p.void_id)) return s;
+      if (cut === it.qty) {
+        return { ...s, customer_bundles: voidBundles(s, [it.id]), order_items: patch(s.order_items, it.id, () => ({ voided_at: at, void_reason: p.reason })) };
+      }
+      const removed: OrderItem = { ...it, id: p.void_id, qty: cut, voided_at: at, void_reason: p.reason };
+      return { ...s, order_items: [...s.order_items.map((i) => (i.id === it.id ? { ...i, qty: it.qty - cut } : i)), removed] };
+    }
+    case "edit_options": {
+      const it = s.order_items.find((i) => i.id === p.item_id);
+      const m = it ? s.items.find((x) => x.id === it.menu_item_id) : undefined;
+      const o = it ? s.orders.find((x) => x.id === it.order_id) : undefined;
+      if (!it || !m || it.voided_at || !o || (o.status !== "new" && o.status !== "accepted")) return s;
+      return { ...s, order_items: patch(s.order_items, it.id, () => ({ options: chosenOptions(m, p.options ?? []) })) };
     }
     case "transfer_booker":
       return { ...s, sessions: patch(s.sessions, p.session_id, () => ({ booker_customer_id: resolveCustomer(s, p.customer_id) })) };
