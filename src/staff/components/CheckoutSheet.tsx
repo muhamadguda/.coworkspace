@@ -11,6 +11,7 @@ import { billItemsTotal, customerById, itemsOf, ordersOfBill, paidOnBill } from 
 import { dispatch, dispatchOnline, getState, uuid } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
 import { printBill, whatsappBill } from "../receipts";
+import { isTakeaway, whoLabel } from "@/lib/takeaway";
 
 const METHODS: PayMethod[] = ["cash", "instapay", "vf_cash"];
 
@@ -123,11 +124,11 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
       open
       onClose={onClose}
       wide
-      title={t("co.title", { name: cust?.name || cust?.phone || "" })}
+      title={t("co.title", { name: whoLabel(cust, t("bl.takeaway"), "") })}
       footer={
         <>
           <Toggle checked={print} onChange={setPrint} label={t("co.autoPrint")} />
-          <Toggle checked={wa} onChange={setWa} label={t("wa.receipt")} />
+          {!isTakeaway(cust) ? <Toggle checked={wa} onChange={setWa} label={t("wa.receipt")} /> : null}
           <Button variant="accent" size="lg" busy={busy} disabled={!canSubmit} onClick={submit}>
             {t("co.confirm")} · <span className="num">{money(due)}</span>
           </Button>

@@ -37,6 +37,7 @@ export function DayView() {
           <Row label={t("co.instapay")} value={money(st.byMethod.instapay)} />
           <Row label={t("co.vf_cash")} value={money(st.byMethod.vf_cash)} />
           <Row label={t("common.total")} value={money(st.total)} strong />
+          {st.takeaway.count ? <Row label={`${t("bl.takeawayDay")} (${st.takeaway.count})`} value={money(st.takeaway.total)} /> : null}
         </div>
         {cd?.closed_at ? (
           <p className="font-semibold text-free">{t("d.closed")} · {t("d.counted")} <span className="num">{money(cd.closing_counted)}</span></p>

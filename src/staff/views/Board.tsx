@@ -10,6 +10,7 @@ import { dispatch, serverNow, uuid } from "../store";
 import { useNow, useSnap } from "../hooks";
 import { BillCard } from "../components/BillCard";
 import { CustomerPicker } from "../components/CustomerPicker";
+import { OrderPad } from "../components/OrderPad";
 import { EndSessionSheet, StartSessionSheet } from "../components/SessionSheets";
 
 export type StartPreset = { placeId: string; customerId?: string; bookingId?: string };
@@ -50,7 +51,7 @@ export function Board({ focus, preset, onPresetHandled }: { focus?: string; pres
         </div>
       </section>
       <section className="grid gap-3">
-        <SectionTitle action={<NewCounterBill />}>{t("common.counter")}</SectionTitle>
+        <SectionTitle action={<div className="flex flex-wrap gap-1.5"><NewCounterBill /><NewTakeawayBill /></div>}>{t("common.counter")}</SectionTitle>
         {counterBills.length ? (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{counterBills.map((b) => <BillCard key={b.id} bill={b} compact />)}</div>
         ) : null}
@@ -232,6 +233,35 @@ function NewCounterBill() {
           }}
         />
       </Sheet>
+    </>
+  );
+}
+
+/** Takeaway: a bill with no phone, an optional label, items only. Opens the order pad straight away. */
+function NewTakeawayBill() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState("");
+  const [made, setMade] = useState<{ billId: string; customerId: string; title: string } | null>(null);
+  function start() {
+    const billId = uuid();
+    const customerId = uuid();
+    const l = label.trim().slice(0, 80);
+    dispatch("open_takeaway", { id: billId, customer_id: customerId, label: l });
+    setOpen(false);
+    setLabel("");
+    setMade({ billId, customerId, title: l ? `${t("bl.takeaway")} · ${l}` : t("bl.takeaway") });
+  }
+  return (
+    <>
+      <Button size="sm" variant="accent" data-new-takeaway onClick={() => setOpen(true)}>{t("bl.takeaway")}</Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title={t("bl.takeawayNew")} footer={<Button variant="primary" data-open-takeaway onClick={start}>{t("bl.takeawayOpen")}</Button>}>
+        <p className="text-sm text-muted">{t("bl.takeawayHint")}</p>
+        <Field label={t("bl.takeawayLabel")}>
+          <Input id="takeaway-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} placeholder={t("bl.takeawayPlaceholder")} autoComplete="off" onKeyDown={(e) => e.key === "Enter" && start()} />
+        </Field>
+      </Sheet>
+      {made ? <OrderPad billId={made.billId} customerId={made.customerId} placeId={null} title={made.title} open onClose={() => setMade(null)} /> : null}
     </>
   );
 }

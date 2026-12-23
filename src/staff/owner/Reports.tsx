@@ -11,6 +11,7 @@ import { NavSection, SectionNav } from "../SectionNav";
 import { TodayCard } from "./TodayCard";
 import { EXPENSE_CATEGORIES, catKey } from "./ExpensesAdmin";
 import type { Expense } from "@/lib/types";
+import { shownPhone, whoLabel } from "@/lib/takeaway";
 
 /** Expenses in the range (owner only; RLS checks it). */
 async function loadExpenses(f: string, tt: string): Promise<Expense[]> {
@@ -22,6 +23,7 @@ type Report = {
   from: string; to: string;
   payments_by_method: Partial<Record<"cash" | "instapay" | "vf_cash", number>>;
   debt_collected: number;
+  takeaway?: { count: number; total: number }; // closed takeaway bills in the range
   bills: { count: number; items_total: number; room_fees: number; subtotal: number; discounts: number; total: number; pay_later: number };
   by_day: { day: string; total: number; bills: number }[];
   room_usage: { place_id: string; name_ar: string; name_en: string; mode_ar: string; mode_en: string; minutes: number; sessions: number }[];
@@ -126,14 +128,15 @@ export function Reports() {
       { title: t("rp.revenue"), head: ["metric", "EGP"], rows: [
         [t("rp.revenue"), data.bills.total], [t("rp.bills"), data.bills.count], [t("rp.items"), data.bills.items_total], [t("rp.roomFees"), data.bills.room_fees],
         [t("rp.discounts"), data.bills.discounts], [t("rp.payLater"), data.bills.pay_later], [t("rp.debtCollected"), data.debt_collected],
+        ...(data.takeaway ? [[t("bl.takeawayDay"), data.takeaway.total], [`${t("bl.takeawayDay")} (${t("rp.bills")})`, data.takeaway.count]] : []),
         [t("co.cash"), m.cash ?? 0], [t("co.instapay"), m.instapay ?? 0], [t("co.vf_cash"), m.vf_cash ?? 0],
       ] },
       { title: t("rp.byDay"), head: ["day", "bills", "total"], rows: data.by_day.map((d) => [d.day, d.bills, d.total]) },
       { title: t("rp.roomUsage"), head: ["room", "mode", "minutes", "sessions"], rows: data.room_usage.map((r) => [nmx(r), lang === "ar" ? r.mode_ar : r.mode_en, r.minutes, r.sessions]) },
       { title: t("rp.roomFees"), head: ["room", "sessions", "fee"], rows: data.room_fees_by_room.map((r) => [nmx(r), r.sessions, r.fee]) },
       { title: t("rp.topItems"), head: ["item", "qty", "revenue"], rows: data.top_items.map((r) => [nmx(r), r.qty, r.revenue]) },
-      { title: t("rp.discounts"), head: ["day", "customer", "phone", "reason", "by", "amount"], rows: data.discounts.map((r) => [r.day, r.customer, r.phone, r.reason, r.by, r.amount]) },
-      { title: t("rp.debts"), head: ["name", "phone", "outstanding", "limit"], rows: data.debts.map((r) => [r.name, r.phone, r.outstanding, r.debt_limit]) },
+      { title: t("rp.discounts"), head: ["day", "customer", "phone", "reason", "by", "amount"], rows: data.discounts.map((r) => [r.day, whoLabel({ name: r.customer, phone: r.phone }, t("bl.takeaway"), ""), shownPhone(r), r.reason, r.by, r.amount]) },
+      { title: t("rp.debts"), head: ["name", "phone", "outstanding", "limit"], rows: data.debts.map((r) => [whoLabel(r, t("bl.takeaway"), ""), shownPhone(r), r.outstanding, r.debt_limit]) },
       { title: t("rp.cashDays"), head: ["day", "opening", "expected", "counted"], rows: data.cash_days.map((r) => [r.business_day, r.opening_float, r.expected_cash, r.closing_counted]) },
       { title: t("rp.cashOuts"), head: ["day", "reason", "by", "amount"], rows: data.cash_outs.map((r) => [r.day, r.reason, r.by, r.amount]) },
       { title: t("rp.cancellations"), head: ["at", "reason", "by", "amount"], rows: data.cancellations.map((r) => [r.at, r.reason, r.by, r.amount]) },
@@ -193,6 +196,7 @@ export function Reports() {
             <Kpi label={t("co.vf_cash")} value={money(m.vf_cash ?? 0)} />
             <Kpi label={t("rp.discounts")} value={money(data.bills.discounts)} />
             <Kpi label={t("rp.payLater")} value={money(data.bills.pay_later)} sub={`${t("rp.debtCollected")} ${money(data.debt_collected)}`} />
+            {data.takeaway ? <Kpi label={t("bl.takeawayDay")} value={money(data.takeaway.total)} sub={`${data.takeaway.count} ${t("rp.bills")}`} /> : null}
           </div>
 
           <Card className="p-4 grid gap-2">
@@ -237,10 +241,10 @@ export function Reports() {
               {data.top_items.map((r, i) => <Tr key={i} cells={[nm(r), `× ${r.qty}`, money(r.revenue)]} />)}
             </Table>
             <Table title={t("rp.debts")} empty={!data.debts.length} empty_text={t("rp.empty")}>
-              {data.debts.map((r) => <Tr key={r.customer_id} cells={[r.name || "—", r.phone, money(r.outstanding), `${t("cu.limit")} ${money(r.debt_limit)}`]} />)}
+              {data.debts.map((r) => <Tr key={r.customer_id} cells={[whoLabel(r, t("bl.takeaway")), shownPhone(r), money(r.outstanding), `${t("cu.limit")} ${money(r.debt_limit)}`]} />)}
             </Table>
             <Table title={t("rp.discounts")} empty={!data.discounts.length} empty_text={t("rp.empty")}>
-              {data.discounts.map((r) => <Tr key={r.bill_id} cells={[r.day.slice(5), r.customer || r.phone, r.reason, r.by, money(r.amount)]} />)}
+              {data.discounts.map((r) => <Tr key={r.bill_id} cells={[r.day.slice(5), whoLabel({ name: r.customer, phone: r.phone }, t("bl.takeaway")), r.reason, r.by, money(r.amount)]} />)}
             </Table>
             <Table title={t("rp.cashDays")} empty={!data.cash_days.length} empty_text={t("rp.empty")}>
               {data.cash_days.map((r) => {

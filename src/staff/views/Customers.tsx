@@ -12,6 +12,7 @@ import { openWhatsApp, waNumber } from "@/lib/phone";
 import { fmtDay } from "../receipts";
 import { dispatch, refresh, uuid } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
+import { isTakeaway, whoLabel } from "@/lib/takeaway";
 
 export function CustomersView() {
   const { t } = useI18n();
@@ -85,8 +86,8 @@ function CustomerLine({ c, onOpen }: { c: Customer; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className="w-full text-start flex items-center justify-between gap-2 px-3 py-2 hover:bg-surface-2">
       <span className="grid min-w-0">
-        <span className="font-semibold truncate">{c.name || "—"}</span>
-        <span className="num text-sm text-muted">{c.phone}{c.code ? ` · ${c.code}` : ""}</span>
+        <span className="font-semibold truncate">{isTakeaway(c) ? whoLabel(c, t("bl.takeaway")) : c.name || "—"}</span>
+        {!isTakeaway(c) ? <span className="num text-sm text-muted">{c.phone}{c.code ? ` · ${c.code}` : ""}</span> : null}
       </span>
       {c.outstanding > 0 ? <Pill tone="busy">{t("cu.owes", { amount: money(c.outstanding) })}</Pill> : null}
     </button>
@@ -121,9 +122,9 @@ function CustomerSheet({ c, onClose }: { c: Customer; onClose: () => void }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title={c.name || c.phone}>
+    <Sheet open onClose={onClose} title={whoLabel(c, t("bl.takeaway"))}>
       <div className="flex flex-wrap gap-2 text-sm">
-        <Pill className="num">{c.phone}</Pill>
+        {!isTakeaway(c) ? <Pill className="num">{c.phone}</Pill> : <Pill tone="accent">{t("bl.takeaway")}</Pill>}
         {c.code ? <Pill className="num">{t("common.code")}: {c.code}</Pill> : <Pill tone="warn">{t("cu.codePending")}</Pill>}
         {openBill ? <Pill tone="warn">{n(placeById(snap, openBill.place_id)) || t("common.counter")}</Pill> : null}
       </div>
@@ -155,7 +156,7 @@ function CustomerSheet({ c, onClose }: { c: Customer; onClose: () => void }) {
                 {t("cu.payDebt")}
               </Button>
             </div>
-            <Button size="sm" className="justify-self-start" onClick={() => openWhatsApp(c.phone, t("wa.msgDebt", { name: c.name ? ` ${c.name}` : "", amount: money(c.outstanding) }))}>{t("wa.reminder")}</Button>
+            {!isTakeaway(c) ? <Button size="sm" className="justify-self-start" onClick={() => openWhatsApp(c.phone, t("wa.msgDebt", { name: c.name ? ` ${c.name}` : "", amount: money(c.outstanding) }))}>{t("wa.reminder")}</Button> : null}
           </div>
         ) : null}
       </Card>

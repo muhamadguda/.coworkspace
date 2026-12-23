@@ -11,6 +11,7 @@ import { StockSheet } from "../components/StockSheet";
 import { Cancellations } from "../components/Cancellations";
 import { dispatch, uuid } from "../store";
 import { useNow, useSnap } from "../hooks";
+import { isTakeaway } from "@/lib/takeaway";
 
 export function OrdersView() {
   const { t } = useI18n();
@@ -113,9 +114,9 @@ function OrderCard({ order }: { order: Order }) {
     <Card className={cx("p-3 grid gap-2", isNew && "border-busy")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="grid">
-          <span className="font-display text-xl font-bold">{place ? n(place) : t("common.counter")}</span>
+          <span className="font-display text-xl font-bold">{place ? n(place) : isTakeaway(cust) ? t("bl.takeaway") : t("common.counter")}</span>
           <span className="text-sm">
-            {cust?.name || "—"} <span className="num text-muted">{cust?.phone}{cust?.code ? ` · ${cust.code}` : ""}</span>
+            {cust?.name || "—"} {!isTakeaway(cust) ? <span className="num text-muted">{cust?.phone}{cust?.code ? ` · ${cust.code}` : ""}</span> : null}
           </span>
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -147,7 +148,7 @@ function OrderCard({ order }: { order: Order }) {
             </>
           ) : (
             <>
-              {cust?.phone ? (
+              {cust?.phone && !isTakeaway(cust) ? (
                 <Button size="sm" onClick={() => {
                   const items = itemsOf(snap, order.id).filter((i) => !i.voided_at).map((i) => `${i.qty}× ${lang === "ar" ? i.name_ar : i.name_en}`).join("\n");
                   openWhatsApp(cust.phone, t("wa.msgReady", { name: cust.name ? ` ${cust.name}` : "", items }));

@@ -1202,4 +1202,62 @@ begin
   raise notice 'partial cancel and choice tests: all passed';
 end $pc$;
 
+-- Takeaway bills: no phone, optional label, items only; works like any other bill.
+do $tk$
+declare uid uuid; c1 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); b2 uuid := gen_random_uuid();
+  o1 uuid := gen_random_uuid(); i1 uuid := gen_random_uuid(); tea uuid; op jsonb; r jsonb; ok boolean; tot numeric;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id into tea from menu_items where active and available and options = '[]'::jsonb and not track_stock order by sort limit 1;
+
+  op := jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', b1, 'customer_id', c1, 'label', '  Ahmed, black car  '));
+  r := staff_op9(op);
+  assert (r->>'bill_id')::uuid = b1, 'takeaway bill opened';
+  assert (select phone = 'takeaway-' || left(replace(c1::text, '-', ''), 12) and name = 'Ahmed, black car' and is_account and code ~ '^[0-9]{6}$'
+          from customers where id = c1), 'hidden customer row with the label';
+  assert (select status = 'open' and place_id is null and session_id is null from bills where id = b1), 'open counter bill, no room';
+  r := staff_op9(op);
+  assert coalesce((r->>'duplicate')::boolean, false) and (select count(*) from bills where customer_id = c1) = 1, 'replayed open is a no-op';
+
+  -- Two at once, one without a label.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', b2, 'customer_id', c2)));
+  assert (select name = '' from customers where id = c2) and (select status from bills where id = b2) = 'open', 'second takeaway, no label';
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', gen_random_uuid())));
+    ok := false;
+  exception when others then ok := sqlerrm = 'bad_op'; end;
+  assert ok, 'takeaway needs its ids';
+
+  -- Items, a partial cancel, then pay.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
+    'items', jsonb_build_array(jsonb_build_object('id', i1, 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', 'changed mind', 'void_id', gen_random_uuid())));
+  assert exists (select 1 from jsonb_array_elements(staff_cancellations(null, null)->'rows') x where x->>'bill_id' = b1::text and x->>'phone' like 'takeaway-%'), 'takeaway cancel listed';
+  tot := (select sum(qty * unit_price) from order_items oi join orders o on o.id = oi.order_id where o.bill_id = b1 and oi.voided_at is null);
+  assert tot > 0, 'one item left on the bill';
+  assert exists (select 1 from jsonb_array_elements(staff_snapshot2()->'customers') x where x->>'id' = c1::text), 'takeaway customer in the snapshot while open';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b1,
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', tot)), 'pay_later', 0)));
+  assert (select status = 'closed' and total = tot from bills where id = b1), 'takeaway paid and closed';
+  assert (owner_report(current_date - 1, current_date + 1)->'takeaway'->>'count')::int >= 1, 'takeaway in the owner report';
+
+  -- Never reachable from outside.
+  perform set_config('role', 'anon', true);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  perform set_config('role', 'postgres', true);
+  r := (select jsonb_build_object('phone', phone, 'code', code) from customers where id = c2);
+  perform set_config('role', 'anon', true);
+  r := customer_edit_item(r->>'phone', r->>'code', i1, '[]'::jsonb);
+  assert r->>'error' = 'customer_not_found', format('takeaway account not reachable by phone and code: %s', r);
+  perform set_config('role', 'postgres', true);
+  begin
+    insert into customers (phone, name, code) values ('takeaway-0123456789ab', '', '123450');
+    ok := false;
+  exception when check_violation then ok := true; end;
+  assert ok, 'only an account row can have a takeaway phone';
+  raise notice 'takeaway tests: all passed';
+end $tk$;
+
 rollback;

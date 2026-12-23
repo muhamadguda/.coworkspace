@@ -12,6 +12,7 @@ import { customerById, openBills, placeById } from "../derive";
 import { useSnap } from "../hooks";
 import { BillCard } from "../components/BillCard";
 import { printBill, whatsappBill, whatsappReview } from "../receipts";
+import { isTakeaway, shownPhone, whoLabel } from "@/lib/takeaway";
 
 export function BillsView() {
   const { t, n, money, time, lang } = useI18n();
@@ -46,7 +47,7 @@ export function BillsView() {
   const billHit = (b: Bill) => {
     const c = customerById(snap, b.customer_id);
     const p = placeById(snap, b.place_id);
-    return matchesSearch(q, c?.name, c?.phone, c?.code, p?.name_ar, p?.name_en, p ? null : `${t("common.counter")} counter`);
+    return matchesSearch(q, c?.name, shownPhone(c), c?.code, p?.name_ar, p?.name_en, p ? null : `${t("common.counter")} counter`, isTakeaway(c) ? `${t("bl.takeaway")} takeaway` : null);
   };
   const allClosed = snap.bills.filter((b) => b.status === "closed");
   const closed = allClosed.filter(billHit).sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? "")).slice(0, 30);
@@ -69,14 +70,14 @@ export function BillsView() {
               return (
                 <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                   <div className="grid min-w-0">
-                    <span className="font-semibold truncate">{c?.name || c?.phone} · {p ? n(p) : t("common.counter")}</span>
+                    <span className="font-semibold truncate">{whoLabel(c, t("bl.takeaway"))} · {p ? n(p) : t("common.counter")}</span>
                     <span className="text-xs text-muted">{b.closed_at ? time(b.closed_at) : ""}{b.pay_later > 0 ? ` · ${t("co.payLater")} ${money(b.pay_later)}` : ""}{b.discount_amount > 0 ? ` · ${t("co.discount")} ${money(b.discount_amount)}` : ""}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="num font-bold">{money(b.total)}</span>
                     <Button size="sm" onClick={() => printBill(snap, b, lang, t)}>{t("bl.reprint")}</Button>
-                    <Button size="sm" onClick={() => whatsappBill(snap, b, lang, t)}>{t("wa.send")}</Button>
-                    {snap.settings.google_review_url ? <Button size="sm" variant="ghost" onClick={() => whatsappReview(snap, b.customer_id, t)}>{t("wa.askReview")}</Button> : null}
+                    {!isTakeaway(c) ? <Button size="sm" onClick={() => whatsappBill(snap, b, lang, t)}>{t("wa.send")}</Button> : null}
+                    {snap.settings.google_review_url && !isTakeaway(c) ? <Button size="sm" variant="ghost" onClick={() => whatsappReview(snap, b.customer_id, t)}>{t("wa.askReview")}</Button> : null}
                     {isOwner ? <Button size="sm" disabled={!online} onClick={() => { setReason(""); setReopening(b.id); }}>{t("bl.reopen")}</Button> : null}
                   </div>
                 </div>

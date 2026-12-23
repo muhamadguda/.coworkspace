@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { isTakeaway } from "@/lib/takeaway";
 import { useI18n } from "@/lib/i18n";
 import { round2 } from "@/lib/billing";
 import type { MenuItem } from "@/lib/types";
@@ -11,6 +12,8 @@ import { fetchBillMenu } from "../padMenuCache";
 import { dispatch, uuid } from "../store";
 import { useSnap } from "../hooks";
 import type { ItemInput } from "../reducer";
+
+const PLAIN_MENU: BillMenu = { exclusive: false, items: [] };
 
 type Line = ItemInput & { key: string; unit_price: number };
 
@@ -24,10 +27,13 @@ export function OrderPad({ billId, customerId, placeId, title, open, onClose }: 
   const toast = useToast();
   const snap = useSnap();
   // undefined = still loading; null = couldn't load (offline): regular menu, the server still charges their price.
-  const [menu, setMenu] = useState<BillMenu | null | undefined>(undefined);
+  const [fetched, setMenu] = useState<BillMenu | null | undefined>(undefined);
   const [full, setFull] = useState(false);
+  // A takeaway bill at the counter has no custom menu: the regular menu, online or not.
+  const plain = !placeId && isTakeaway(snap.customers.find((c) => c.id === customerId));
   useEffect(() => {
     let alive = true;
+    if (plain) return;
     // Offline: the menu this device last got for this customer here, so prices still match the server.
     fetchBillMenu(customerId, placeId)
       .then((r) => alive && setMenu(r))
@@ -35,7 +41,8 @@ export function OrderPad({ billId, customerId, placeId, title, open, onClose }: 
     return () => {
       alive = false;
     };
-  }, [customerId, placeId]);
+  }, [customerId, placeId, plain]);
+  const menu: BillMenu | null | undefined = plain ? PLAIN_MENU : fetched;
   const loading = menu === undefined;
   const custom = !!menu?.exclusive;
   const menuItems = useMemo(() => padItems(snap.items, menu ?? null, full), [snap.items, menu, full]);

@@ -8,6 +8,7 @@ import { beep, keepAwake, unlockAudio } from "./alarm";
 import { customerById, itemsOf, placeById } from "./derive";
 import { dispatch, useStaff } from "./store";
 import { useNow, useSnap } from "./hooks";
+import { isTakeaway, shownPhone } from "@/lib/takeaway";
 
 // Kitchen / bar screen: big tickets for every accepted order, oldest first, with a live timer.
 // Tap a line to tick it off, tap Ready to send the order out (the customer gets "on its way").
@@ -177,10 +178,10 @@ function Board() {
                 >
                   <div className={cx("px-3 py-2 flex items-center gap-2", tone === "late" ? "bg-[#e5484d]" : tone === "warn" ? "bg-[#f2b134] text-[#0e1414]" : "bg-[#2a3a3a]")}>
                     <span className="num text-sm font-bold opacity-80">#{idx + 1}</span>
-                    <span className="font-display text-xl font-bold truncate flex-1">{place ? n(place) : t("common.counter")}</span>
+                    <span className="font-display text-xl font-bold truncate flex-1">{place ? n(place) : isTakeaway(cust) ? t("bl.takeaway") : t("common.counter")}</span>
                     <span className="num text-xl font-bold tabular-nums" dir="ltr">{fmtAge(now.getTime() - since)}</span>
                   </div>
-                  <div className="px-3 pt-2 text-sm text-white/70 truncate">{cust?.name || cust?.phone || ""}</div>
+                  <div className="px-3 pt-2 text-sm text-white/70 truncate">{cust?.name || shownPhone(cust)}</div>
                   <ul className="px-1 py-1">
                     {lines.map((l) => {
                       const key = `${o.id}:${l.id}`;

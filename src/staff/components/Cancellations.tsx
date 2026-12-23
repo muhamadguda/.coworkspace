@@ -7,6 +7,7 @@ import { round2 } from "@/lib/billing";
 import { Button, Card, Pill, Spinner } from "@/components/ui";
 import { placeById } from "../derive";
 import { useSnap } from "../hooks";
+import { whoLabel } from "@/lib/takeaway";
 
 export type CancelRow = {
   kind: "order" | "item";
@@ -73,7 +74,7 @@ export function Cancellations({ from, to, title }: { from?: string; to?: string;
                     <span className="num">{multiDay ? `${date(r.at)} ` : ""}{time(r.at)}</span>
                     <span>· {r.reason || "—"}</span>
                     {r.by ? <span>· {r.by}</span> : null}
-                    <span>· {r.customer || "—"}{place ? ` (${lang === "ar" ? place.name_ar : place.name_en})` : ""}</span>
+                    <span>· {whoLabel({ name: r.customer, phone: r.phone }, t("bl.takeaway"))}{place ? ` (${lang === "ar" ? place.name_ar : place.name_en})` : ""}</span>
                     {r.kind === "order" && r.order_items > 1 ? <Pill tone="warn">{t("cx.wholeOrder")}</Pill> : r.kind === "item" ? <Pill>{t("cx.oneItem")}</Pill> : null}
                   </div>
                 </li>

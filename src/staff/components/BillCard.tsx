@@ -12,6 +12,7 @@ import { OrderPad } from "./OrderPad";
 import { CheckoutSheet } from "./CheckoutSheet";
 import { CustomerPicker } from "./CustomerPicker";
 import { ItemCancelSheet, ItemEditSheet } from "./ItemSheets";
+import { isTakeaway, shownPhone, whoLabel } from "@/lib/takeaway";
 
 export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   const { t, n, money, time, lang } = useI18n();
@@ -40,16 +41,17 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   const room = billRoomAmount(snap, bill, now);
   const sess = bill.session_id ? snap.sessions.find((s) => s.id === bill.session_id) : undefined;
   const isBooker = sess?.booker_customer_id === bill.customer_id;
-  const title = cust?.name || cust?.phone || "—";
+  const takeaway = isTakeaway(cust);
+  const title = whoLabel(cust, t("bl.takeaway"));
 
   return (
     <Card className="p-3 grid gap-3" data-bill={bill.id}>
       <div className="flex items-start justify-between gap-2">
         <div className="grid min-w-0">
           <span className="font-semibold truncate">
-            {title} {isBooker ? <Pill tone="accent">{t("ss.booker")}</Pill> : null}
+            {takeaway ? <Pill tone="accent" data-takeaway>{t("bl.takeaway")}</Pill> : null} {takeaway ? cust?.name || "" : title} {isBooker ? <Pill tone="accent">{t("ss.booker")}</Pill> : null}
           </span>
-          <span className="num text-xs text-muted">{cust?.phone}{cust?.code ? ` · ${cust.code}` : ""}</span>
+          {!takeaway ? <span className="num text-xs text-muted">{cust?.phone}{cust?.code ? ` · ${cust.code}` : ""}</span> : null}
         </div>
         <div className="text-end">
           <div className="num font-bold text-lg">{money(items + room.amount)}</div>
@@ -163,7 +165,7 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
               const c = customerById(snap, b.customer_id);
               return (
                 <Button key={b.id} onClick={() => { dispatch("transfer_booker", { session_id: sess.id, customer_id: b.customer_id }); setHandover(false); }}>
-                  {c?.name || c?.phone}
+                  {whoLabel(c, t("bl.takeaway"))}
                 </Button>
               );
             })}
@@ -222,7 +224,7 @@ function MoveSheet({ open, onClose, billId, currentPlace }: { open: boolean; onC
   const isBooker = sess?.booker_customer_id === bill.customer_id;
   const from = customerById(snap, bill.customer_id);
   const amount = billItemsTotal(snap, bill.id) + billRoomAmount(snap, bill, now).amount;
-  const label = (c?: { name: string; phone: string }) => c?.name || c?.phone || "—";
+  const label = (c?: { name: string; phone: string }) => whoLabel(c, t("bl.takeaway"));
 
   function close() {
     setTo(null);
@@ -300,7 +302,7 @@ function MoveSheet({ open, onClose, billId, currentPlace }: { open: boolean; onC
             <span aria-hidden className="text-xl">→</span>
             <Card className="p-2 grid">
               <span className="font-semibold truncate">{label(target)}</span>
-              <span className="num text-sm text-muted">{target?.phone}</span>
+              <span className="num text-sm text-muted">{shownPhone(target)}</span>
             </Card>
           </div>
           {blocked ? (

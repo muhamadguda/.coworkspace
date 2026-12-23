@@ -7,6 +7,7 @@ import type { DictKey } from "@/lib/dict";
 import type { Bill, Lang, Snapshot } from "@/lib/types";
 import { activeBundlesOf, billRoomAmount, billItemsTotal, bundleUseOfSession, customerById, dayStats, fmtHours, itemsOf, liveRoomFee, ordersOfBill, placeById } from "./derive";
 import { billTotals } from "@/lib/billing";
+import { isTakeaway, whoLabel } from "@/lib/takeaway";
 
 type T = (k: DictKey, v?: Record<string, string | number>) => string;
 
@@ -22,7 +23,7 @@ export function printBill(snap: Snapshot, bill: Bill, lang: Lang, t: T, opts: Bi
 /** Plain-text receipt in WhatsApp, ready to send to the customer's number. */
 export function whatsappBill(snap: Snapshot, bill: Bill, lang: Lang, t: T) {
   const cust = customerById(snap, bill.customer_id);
-  if (!cust) return;
+  if (!cust || isTakeaway(cust)) return; // a takeaway bill has no phone to send to
   const d = buildBillReceipt(snap, bill, lang, t, {});
   const out: string[] = [`*${d.venue.name} · ${d.title}*`];
   for (const m of d.meta) if (m.value) out.push(m.label ? `${m.label}: ${m.value}` : m.value);
@@ -43,7 +44,7 @@ export function whatsappBill(snap: Snapshot, bill: Bill, lang: Lang, t: T) {
 export function whatsappReview(snap: Snapshot, customerId: string, t: T) {
   const cust = customerById(snap, customerId);
   const url = snap.settings.google_review_url;
-  if (!cust || !url) return;
+  if (!cust || !url || isTakeaway(cust)) return;
   openWhatsApp(cust.phone, t("wa.msgReview", { name: cust.name ? ` ${cust.name}` : "", url }));
 }
 
@@ -94,8 +95,8 @@ function buildBillReceipt(snap: Snapshot, bill: Bill, lang: Lang, t: T, opts: Bi
       venue: { name: snap.settings.venue_name, address: snap.settings.venue_address, whatsapp: snap.settings.venue_whatsapp, footer: lang === "ar" ? snap.settings.receipt_footer_ar : snap.settings.receipt_footer_en },
       meta: [
         { label: t("r.no"), value: bill.id.slice(0, 8).toUpperCase() },
-        { label: t("r.customer"), value: [cust?.name, cust?.phone].filter(Boolean).join(" · ") },
-        ...(cust?.code ? [{ label: t("common.code"), value: cust.code }] : []),
+        { label: t("r.customer"), value: isTakeaway(cust) ? whoLabel(cust, t("bl.takeaway")) : [cust?.name, cust?.phone].filter(Boolean).join(" · ") },
+        ...(cust?.code && !isTakeaway(cust) ? [{ label: t("common.code"), value: cust.code }] : []),
         { label: t("r.place"), value: place ? nm(place) : t("common.counter") },
         { label: "", value: fmtDate(bill.closed_at ?? now.toISOString(), lang) },
       ],
@@ -112,7 +113,10 @@ export function printDayReport(snap: Snapshot, day: string, lang: Lang, t: T, co
       lang,
       title: `${t("d.title")} · ${day}`,
       venue: { name: snap.settings.venue_name, address: snap.settings.venue_address, whatsapp: "", footer: snap.me.name },
-      meta: [{ label: "", value: fmtDate(new Date().toISOString(), lang) }],
+      meta: [
+        { label: "", value: fmtDate(new Date().toISOString(), lang) },
+        ...(st.takeaway.count ? [{ label: t("bl.takeawayDay"), value: `${st.takeaway.count} · ${formatMoney(st.takeaway.total)}` }] : []),
+      ],
       lines: [
         { label: t("co.cash"), amount: st.byMethod.cash },
         { label: t("co.instapay"), amount: st.byMethod.instapay },

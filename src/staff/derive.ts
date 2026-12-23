@@ -2,6 +2,7 @@ import { businessDayAt, computeRoomFee, round2 } from "@/lib/billing";
 import type { Bill, Booking, Customer, CustomerBundle, Order, OrderItem, Place, Session, Snapshot } from "@/lib/types";
 import { matchesSearch, normalizeSearch } from "@/lib/search";
 import { itemsTotalFor } from "./reducer";
+import { isTakeaway } from "@/lib/takeaway";
 
 export const activeSessionAt = (s: Snapshot, placeId: string) => s.sessions.find((x) => x.place_id === placeId && x.status === "active");
 export const activeSessionsAt = (s: Snapshot, placeId: string) => s.sessions.filter((x) => x.place_id === placeId && x.status === "active").sort((a, b) => a.started_at.localeCompare(b.started_at));
@@ -65,7 +66,9 @@ export function dayStats(s: Snapshot, day: string) {
   const outs = s.cash_outs.filter((c) => c.business_day === day);
   const cashOut = round2(outs.reduce((a, c) => a + c.amount, 0));
   const opening = s.cash_day?.business_day === day ? s.cash_day.opening_float : 0;
-  return { byMethod, outs, cashOut, opening, expected: round2(opening + byMethod.cash - cashOut), total: round2(byMethod.cash + byMethod.instapay + byMethod.vf_cash) };
+  const tk = s.bills.filter((b) => b.status === "closed" && b.business_day === day && isTakeaway(s.customers.find((c) => c.id === b.customer_id)));
+  const takeaway = { count: tk.length, total: round2(tk.reduce((a, b) => a + (b.total ?? 0), 0)) };
+  return { byMethod, outs, cashOut, opening, takeaway, expected: round2(opening + byMethod.cash - cashOut), total: round2(byMethod.cash + byMethod.instapay + byMethod.vf_cash) };
 }
 
 export function upcomingBookingFor(s: Snapshot, placeId: string, now: Date, withinMinutes: number): Booking | undefined {
@@ -80,6 +83,7 @@ export function searchCustomers(s: Snapshot, q: string, limit = 20): Customer[] 
   if (!query) return [];
   const digits = query.replace(/\D/g, "");
   return s.customers
+    .filter((c) => !isTakeaway(c))
     .filter((c) => (digits && (c.phone.includes(digits) || c.code === digits)) || (!!c.name && matchesSearch(query, c.name)))
     .slice(0, limit);
 }
