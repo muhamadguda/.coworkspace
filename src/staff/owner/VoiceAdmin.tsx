@@ -44,6 +44,8 @@ function VoiceAdminBody() {
   const [rpd, setRpd] = useState(String(s.voice_rpd ?? 500));
   const [cap, setCap] = useState(String(s.voice_cap_usd ?? 1));
   const [nudges, setNudges] = useState(s.voice_nudges !== false);
+  const [live, setLive] = useState(!!s.voice_live_enabled);
+  const [liveSeconds, setLiveSeconds] = useState(String(s.voice_live_seconds ?? 180));
   const [busy, setBusy] = useState(false);
   const [sum, setSum] = useState<Summary | null>(null);
 
@@ -69,6 +71,7 @@ function VoiceAdminBody() {
       voice_rpd: Math.min(100000, Math.max(1, Math.round(Number(rpd) || 500))),
       voice_cap_usd: Math.min(1000, Math.max(0, Number(cap) || 0)),
       ...(s.voice_nudges !== undefined ? { voice_nudges: nudges } : {}),
+      ...(s.voice_live_enabled !== undefined ? { voice_live_enabled: live, voice_live_seconds: Math.min(900, Math.max(30, Math.round(Number(liveSeconds) || 180))) } : {}),
       updated_at: new Date().toISOString(),
     };
     const { error } = await supabase().from("settings").update(row).eq("id", 1);
@@ -86,6 +89,17 @@ function VoiceAdminBody() {
       <p className="text-sm text-muted">{t("vo.hint")}</p>
       <Toggle id="vo-enabled" checked={enabled} onChange={setEnabled} label={t("vo.enabled")} />
       {s.voice_nudges !== undefined ? <Toggle id="vo-nudges" checked={nudges} onChange={setNudges} label={t("vo.nudges")} /> : null}
+      {s.voice_live_enabled !== undefined ? (
+        <div className="grid gap-2">
+          <Toggle id="vo-live" checked={live} onChange={setLive} label={t("vo.live")} />
+          <p className="text-sm text-muted">{t("vo.liveHint")}</p>
+          {live ? (
+            <Field label={t("vo.liveSeconds")}>
+              <Input id="vo-live-seconds" numeric value={liveSeconds} onChange={(e) => setLiveSeconds(e.target.value)} />
+            </Field>
+          ) : null}
+        </div>
+      ) : null}
       <Field label={t("vo.faq")} hint={t("vo.faqHint")}>
         <Textarea id="vo-faq" rows={6} maxLength={8000} value={faq} onChange={(e) => setFaq(e.target.value)} />
       </Field>

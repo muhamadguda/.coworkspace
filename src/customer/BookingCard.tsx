@@ -15,6 +15,7 @@ import type { Catalog } from "@/lib/types";
 import { Button, Input, Pill, Select, cx } from "@/components/ui";
 import { NotifyButton } from "@/components/NotifyButton";
 import { getIdentity, setIdentity } from "./local";
+import { bindDevice, codeFor } from "./devicePass";
 
 const LENGTHS = [60, 120, 180, 240];
 
@@ -123,8 +124,9 @@ export function BookingCard({
         p_group_size: null,
         p_note: "",
       };
-      const sentCode = code.trim() && /^\d{6}$/.test(code.trim()) ? code.trim() : null;
+      const sentCode = (await codeFor(phone, code)) || null;
       const res = await rpcNewest<{ booking_id: string; customer_code: string | null }>("customer_book3", { ...args, p_code: sentCode }, "customer_book2", args);
+      bindDevice(phone, res.customer_code ?? sentCode);
       const prev = getIdentity();
       const p = normalizePhone(phone);
       setIdentity({ phone: p, code: res.customer_code ?? sentCode ?? (prev.phone === p ? prev.code : ""), name: prev.name });

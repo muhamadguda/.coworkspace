@@ -1751,6 +1751,76 @@ begin
   delete from tills;
   raise notice 'shift till tests: all passed';
 end $tills$;
+do $vlive$
+declare r jsonb; tok text := 'e2e-voice-secret'; i int;
+begin
+  perform set_config('role', 'postgres', true);
+  update app_secrets set push_secret = tok where id = 1;
+  update settings set voice_enabled = true, voice_live_enabled = false, voice_rpm = 50, voice_rpd = 500, voice_cap_usd = 0, voice_paused_until = null where id = 1;
+  delete from voice_log;
+  perform set_config('role', 'anon', true);
+  assert not (voice_status()->>'live')::boolean, 'live talk is off by default';
+  assert (voice_status()->>'on')::boolean, 'push-to-talk can be on without live talk';
+  assert voice_gate(tok, 'live', 'ipL', null, null)->>'reason' = 'off', 'no live token without the live switch';
+  assert (voice_gate(tok, 'menu', 'ipL', null, null)->>'ok')::boolean, 'the mic still works';
+  perform set_config('role', 'postgres', true);
+  update settings set voice_live_enabled = true, voice_live_seconds = 120 where id = 1;
+  perform set_config('role', 'anon', true);
+  assert (voice_status()->>'live')::boolean and (voice_status()->>'live_seconds')::int = 120, format('live on: %s', voice_status());
+  for i in 1..5 loop
+    r := voice_gate(tok, 'live', 'ipL2', null, null);
+    assert (r->>'ok')::boolean and (r->>'live_seconds')::int = 120, format('live call %s: %s', i, r);
+  end loop;
+  assert voice_gate(tok, 'live', 'ipL2', null, null)->>'reason' = 'slow_down', 'at most 5 live calls an hour per network';
+  assert (voice_gate(tok, 'menu', 'ipL2', null, null)->>'ok')::boolean, 'the live limit leaves the mic alone';
+  perform set_config('role', 'postgres', true);
+  update settings set voice_enabled = false where id = 1;
+  perform set_config('role', 'anon', true);
+  assert not (voice_status()->>'live')::boolean, 'the main switch turns live talk off too';
+  perform set_config('role', 'postgres', true);
+  begin
+    update settings set voice_live_seconds = 5 where id = 1;
+    assert false, 'too-short call limit accepted';
+  exception when check_violation then null;
+  end;
+  raise notice 'voice live tests: all passed';
+end $vlive$;
+
+-- Phone-only sign-in: the code comes to a browser only when nothing points to someone else.
+do $phone$
+declare r jsonb; mo uuid; ha uuid; st uuid; dm text := 'devmohamed000000001'; dx text := 'devfresh0000000000002'; dy text := 'devother0000000000003';
+  fpm text := 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; fpz text := 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+begin
+  insert into customers (phone, name, code) values ('01055512301', 'Mohamed', '481516') returning id into mo;
+  insert into customers (phone, name, code) values ('01055512302', 'Hamza', '234223') returning id into ha;
+  perform set_config('role', 'anon', true);
+  assert (customer_device_pass('01055512399', null, dm, fpm)->>'known')::boolean = false, 'a new number: nothing to tie';
+  -- Mohamed on his phone, first time: phone only is enough, and the device is now his.
+  r := customer_device_pass('01055512301', null, dm, fpm);
+  assert r->>'code' = '481516', format('phone only gets the code: %s', r);
+  -- He logs out and types Hamza's number on the same phone: blocked.
+  assert customer_device_pass('01055512302', null, dm, fpm)->>'error' = 'code_required', 'another account on a tied device needs the code';
+  -- He clears the browser (new device id), same phone: the fingerprint still points to him.
+  assert customer_device_pass('01055512302', null, dx, fpm)->>'why' = 'fingerprint', 'fingerprint catches a cleared browser';
+  assert customer_device_pass('01055512301', null, dx, fpm)->>'code' is not null, 'his own number still works';
+  -- Hamza on his own phone: fine. With the right code a device can move.
+  assert customer_device_pass('01055512302', null, dy, fpz)->>'code' is not null, 'Hamza on his own phone';
+  assert customer_device_pass('01055512302', '234223', dm, fpm)->>'code' is not null, 'right code ties any device';
+  assert customer_device_pass('01055512302', '000000', dm, fpm)->>'error' = 'customer_not_found', 'wrong code';
+  -- Station members and pay-later customers keep their code.
+  perform set_config('role', 'postgres', true);
+  update customers set debt_limit = 500 where id = mo;
+  delete from customer_devices where customer_id = mo;
+  perform set_config('role', 'anon', true);
+  assert customer_device_pass('01055512301', null, 'devnew00000000000004', 'cccccccccccccccccccccccccccccccc')->>'why' = 'account', 'pay-later keeps the code';
+  -- Anon can't read the tables.
+  begin
+    perform count(*) from customer_devices;
+    assert false, 'anon read customer_devices';
+  exception when insufficient_privilege then null; end;
+  perform set_config('role', 'postgres', true);
+  raise notice 'phone-only sign-in tests: all passed';
+end $phone$;
 
 
 -- Attendance: no overlapping shifts, a missed clock out is closed an hour after the planned end and flagged,
