@@ -1188,6 +1188,7 @@ export const dict = {
   "v.micDenied": ["محتاجين إذن الميكروفون عشان نسمعك. تقدر تطلب باللمس عادي.", "We need microphone access to hear you. You can tap to order as usual."],
   "v.consentTitle": ["قبل ما تتكلم", "Before you speak"],
   "v.consentBody": ["صوتك بيتحول لكلام بخدمة الصوت في موبايلك أو بـGoogle، وGoogle ممكن تستخدمه في تحسين خدماتها. dots مش بتحفظ التسجيل. هتراجع الطلب وتدوس ابعت بنفسك.", "Your voice is turned into text by your phone's speech service or by Google, and Google may use it to improve its services. dots doesn't keep the recording. You'll check the order and tap Send yourself."],
+  "v.padTalk": ["قول الطلب", "Say the order"],
   "v.nudgeAdd": ["ضيف", "Add"],
   "v.nudgeEvents": ["الإيفنتات", "Events"],
   "v.nudgeNo": ["لا شكراً", "No thanks"],
