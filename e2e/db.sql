@@ -1533,4 +1533,48 @@ begin
   raise notice 'voice tests: all passed';
 end $voice$;
 
+-- Voice bot layer: rule answers don't use Google's quota; "goes well with" from real orders; cost by path.
+do $vbot$
+declare r jsonb; tok text := 'e2e-voice-secret'; a uuid; b uuid; ord uuid; i int; uid uuid;
+begin
+  perform set_config('role', 'postgres', true);
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  update app_secrets set push_secret = tok where id = 1;
+  update settings set voice_enabled = true, voice_rpm = 10, voice_rpd = 2, voice_cap_usd = 0, voice_paused_until = null, voice_nudges = true where id = 1;
+  delete from voice_log;
+  perform set_config('role', 'anon', true);
+  for i in 1..3 loop
+    r := voice_gate(tok, 'menu', 'ipB' || i, null, null);
+    assert (r->>'nudges')::boolean, 'gate says nudges are on';
+    perform voice_set_path(tok, (r->>'id')::uuid, 'bot');
+    perform voice_done(tok, (r->>'id')::uuid, '{"outcome": "ok"}');
+  end loop;
+  assert (voice_gate(tok, 'menu', 'ipB9', null, null)->>'ok')::boolean, 'rule answers leave the free quota alone';
+  perform set_config('role', 'postgres', true);
+  update voice_log set path = 'ai_text' where ip_hash = 'ipB9';
+  insert into voice_log (ip_hash, outcome, path, cost_usd) values ('ipA', 'ok', 'ai_audio', 0.002);
+  perform set_config('role', 'anon', true);
+  assert voice_gate(tok, 'menu', 'ipB10', null, null)->>'reason' = 'quota', 'model calls do use it';
+
+  -- Two items on the same orders twice: each pairs with the other.
+  perform set_config('role', 'postgres', true);
+  select id into a from menu_items where active and archived_at is null order by sort, id limit 1;
+  select id into b from menu_items where active and archived_at is null and id <> a order by sort, id limit 1;
+  for i in 1..2 loop
+    ord := gen_random_uuid();
+    insert into orders (id, customer_id, source, status) values (ord, (select id from customers order by created_at limit 1), 'staff', 'served');
+    insert into order_items (order_id, menu_item_id, name_ar, name_en, unit_price, qty) values (ord, a, 'x', 'x', 1, 1), (ord, b, 'y', 'y', 1, 1);
+  end loop;
+  perform set_config('role', 'anon', true);
+  r := voice_pairings(array[a]);
+  assert r->a::text->>0 = b::text, format('pairing found: %s', r);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  r := owner_voice_summary();
+  assert (r->'by_path'->'bot'->>'n')::int = 3 and (r->>'quota_used')::int = 2, format('summary by path: %s', r);
+  perform set_config('role', 'postgres', true);
+  raise notice 'voice bot tests: all passed';
+end $vbot$;
+
 rollback;

@@ -21,7 +21,37 @@ function subscribeOnline(cb: () => void) {
 }
 const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
 
-const CONSENT_KEY = "dots.voiceConsent.v1";
+const CONSENT_KEY = "dots.voiceConsent.v2";
+const NUDGE_OFF_KEY = "dots.voiceNudgeOff";
+
+type Nudge = { kind: "pair" | "swap" | "event" | "vip"; text: string; item_id?: string; event_id?: string };
+
+// The browser's own speech-to-text, where it has one (Chrome, Edge, Safari): text goes to our bot first,
+// and the model only sees it when the bot can't answer. Other browsers send the clip instead.
+type SR = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+function speechRecognition(): (new () => SR) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+const nudgeOff = () => {
+  try {
+    return sessionStorage.getItem(NUDGE_OFF_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
 const REQUEST_KEY = "dots.voiceRequest";
 
 /** After an order is sent: link it to the voice attempt that drafted it (for the owner's cost per order). */
@@ -67,13 +97,17 @@ export function VoiceOrder({
   const [seconds, setSeconds] = useState(0);
   const [draft, setDraft] = useState<VoiceDraft | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [heard, setHeard] = useState("");
+  const [nudge, setNudge] = useState<Nudge | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
+  const sr = useRef<SR | null>(null);
+  const finalText = useRef("");
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     let alive = true;
-    if (typeof window === "undefined" || typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+    if (typeof window === "undefined" || (!speechRecognition() && (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia))) return;
     rpc<{ on: boolean }>("voice_status")
       .then((r) => alive && setOn(!!r?.on))
       .catch(() => {});
@@ -100,21 +134,73 @@ export function VoiceOrder({
     }
     setMessage(null);
     setDraft(null);
+    setNudge(null);
+    setHeard("");
+    finalText.current = "";
+    const SRClass = speechRecognition();
+    if (SRClass) {
+      const r = new SRClass();
+      r.lang = lang === "ar" ? "ar-EG" : "en-US";
+      r.interimResults = true;
+      r.continuous = false;
+      r.maxAlternatives = 1;
+      r.onresult = (e) => {
+        let all = "";
+        let fin = "";
+        for (let i = 0; i < e.results.length; i++) {
+          all += e.results[i][0].transcript;
+          if (e.results[i].isFinal) fin += e.results[i][0].transcript;
+        }
+        setHeard(all);
+        if (fin) finalText.current = fin;
+      };
+      r.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") setMessage(t("v.micDenied"));
+      };
+      r.onend = () => {
+        stopTracks();
+        const said = finalText.current.trim();
+        if (said) {
+          setPhase("thinking");
+          send({ text: said });
+        } else {
+          setMessage((m) => m ?? reasonText("empty"));
+          setPhase("result");
+        }
+      };
+      sr.current = r;
+      try {
+        r.start();
+      } catch {
+        setMessage(reasonText("error"));
+        setPhase("result");
+        return;
+      }
+      setSeconds(0);
+      setPhase("recording");
+      timer.current = setInterval(() => {
+        setSeconds((x) => {
+          if (x + 1 >= MAX_CLIP_SECONDS) stop();
+          return x + 1;
+        });
+      }, 1000);
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
       const mime = pickMime();
       const r = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : undefined);
       chunks.current = [];
       r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
-      r.onstop = () => send(new Blob(chunks.current, { type: r.mimeType || mime || "audio/webm" }));
+      r.onstop = () => send({ audio: new Blob(chunks.current, { type: r.mimeType || mime || "audio/webm" }) });
       rec.current = r;
       r.start();
       setSeconds(0);
       setPhase("recording");
       timer.current = setInterval(() => {
-        setSeconds((s) => {
-          if (s + 1 >= MAX_CLIP_SECONDS) stop();
-          return s + 1;
+        setSeconds((x) => {
+          if (x + 1 >= MAX_CLIP_SECONDS) stop();
+          return x + 1;
         });
       }, 1000);
     } catch {
@@ -124,15 +210,25 @@ export function VoiceOrder({
   }
 
   function stop() {
+    if (sr.current) {
+      sr.current.stop();
+      sr.current = null;
+      if (timer.current) clearInterval(timer.current);
+      timer.current = null;
+      return;
+    }
     if (rec.current?.state === "recording") rec.current.stop();
     stopTracks();
     setPhase("thinking");
   }
 
-  async function send(blob: Blob) {
+  async function send(input: { text: string } | { audio: Blob }) {
     const me = getIdentity();
     const fd = new FormData();
-    fd.append("audio", blob, "clip");
+    if ("text" in input) fd.append("text", input.text);
+    else fd.append("audio", input.audio, "clip");
+    fd.append("lang", lang);
+    if (nudgeOff()) fd.append("nudge", "0");
     if (token) fd.append("token", token);
     if (me.phone) fd.append("phone", me.phone);
     if (me.code) fd.append("code", me.code);
@@ -145,7 +241,8 @@ export function VoiceOrder({
         setPhase("result");
         return;
       }
-      const d = body as VoiceDraft & { request_id: string };
+      const d = body as VoiceDraft & { request_id: string; nudge?: Nudge | null };
+      setNudge(d.nudge ?? null);
       try {
         sessionStorage.setItem(REQUEST_KEY, d.request_id);
       } catch {
@@ -247,7 +344,7 @@ export function VoiceOrder({
           ) : null
         }
       >
-        {phase === "thinking" ? <p className="text-sm text-muted">{t("v.thinkingBody")}</p> : null}
+        {phase === "thinking" ? <p className="text-sm text-muted">{heard ? `“${heard}”` : t("v.thinkingBody")}</p> : null}
         {message ? <p className="font-semibold">{message}</p> : null}
         {draft ? (
           <div className="grid gap-3" data-voice-result>
@@ -285,6 +382,20 @@ export function VoiceOrder({
             ))}
             {draft.sold_out.length ? (
               <p className="text-sm text-busy">{t("v.soldOut", { items: draft.sold_out.map((id) => { const it = item(id); return it ? n(it) : ""; }).filter(Boolean).join("، ") })}</p>
+            ) : null}
+            {nudge ? (
+              <div className="grid gap-2 border-s-4 border-accent ps-3" data-voice-nudge>
+                <p className="text-sm">{nudge.text}</p>
+                <div className="flex flex-wrap gap-2">
+                  {nudge.item_id && item(nudge.item_id) ? (
+                    <Button size="sm" variant="accent" onClick={() => { addOne(nudge.item_id!, 1); setNudge(null); }}>{t("v.nudgeAdd")}</Button>
+                  ) : null}
+                  {nudge.kind === "event" ? (
+                    <a href="/events" className="inline-flex items-center h-9 px-3 rounded-[2px] border-2 border-strong text-sm font-semibold">{t("v.nudgeEvents")}</a>
+                  ) : null}
+                  <Button size="sm" onClick={() => { try { sessionStorage.setItem(NUDGE_OFF_KEY, "1"); } catch { /* ignore */ } setNudge(null); }}>{t("v.nudgeNo")}</Button>
+                </div>
+              </div>
             ) : null}
             {draft.intent === "call_staff" ? <p className="text-sm">{t("v.callStaffHint")}</p> : null}
             <p className="text-xs text-muted">{t("v.checkNote")}</p>

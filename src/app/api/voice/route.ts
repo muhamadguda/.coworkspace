@@ -1,17 +1,24 @@
 import { generateJson, GeminiError } from "@/lib/gemini.server";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
-import { estimateCost, MAX_CLIP_BYTES, PROMPT_VERSION, RESPONSE_SCHEMA, validateDraft } from "@/lib/voice";
+import { estimateCost, MAX_CLIP_BYTES, PROMPT_VERSION, RESPONSE_SCHEMA, validateDraft, type VoiceDraft } from "@/lib/voice";
+import { pickNudge, runBot, type Nudge } from "@/lib/voiceBot";
 import { anonDb, ipHash, loadContext, sameSite, voiceEnv } from "@/lib/voiceServer";
 
-// Push-to-talk on the customer menu: one short clip in, a draft cart and a short answer out.
-// Nothing is ordered here. The customer reviews the cart and taps Send, which goes through
-// customer_place_order2 as before. The clip is sent to Google and never stored by dots.
+// Voice on the customer menu. Bot first, model only on a miss:
+//  - text (the browser's own speech-to-text): the rules in voiceBot answer exact orders, prices, rooms now,
+//    events, FAQ lines, greetings and staff calls at no cost; anything else goes to Gemini as text.
+//  - audio (browsers without speech-to-text): one Gemini call hears and parses the clip.
+// Nothing is ordered here: the customer reviews the cart and taps Send. dots never stores the audio.
 
 export const maxDuration = 30;
 
 const AUDIO_TYPES = /^audio\/(webm|ogg|mp4|mpeg|aac|wav|x-wav|m4a|x-m4a)(;.*)?$/;
-
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+
+/** Whether voice can run at all (key and secret present), without revealing either. */
+export async function GET() {
+  return json({ ready: !!voiceEnv() });
+}
 
 export async function POST(request: Request) {
   const env = voiceEnv();
@@ -20,17 +27,22 @@ export async function POST(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_CLIP_BYTES + 20_000) return json({ ok: false, reason: "too_long" }, 413);
 
   const form = await request.formData().catch(() => null);
-  const audio = form?.get("audio");
-  if (!(audio instanceof Blob)) return json({ ok: false, reason: "error" }, 400);
-  if (audio.size < 1500) return json({ ok: false, reason: "empty" });
-  if (audio.size > MAX_CLIP_BYTES) return json({ ok: false, reason: "too_long" }, 413);
-  const mime = (audio.type || "audio/webm").toLowerCase();
-  if (!AUDIO_TYPES.test(mime)) return json({ ok: false, reason: "error" }, 415);
+  if (!form) return json({ ok: false, reason: "error" }, 400);
+  const audio = form.get("audio");
+  const text = String(form.get("text") ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const lang = form.get("lang") === "en" ? "en" : "ar";
+  const wantsNudge = form.get("nudge") !== "0";
+  if (!text && !(audio instanceof Blob)) return json({ ok: false, reason: "empty" });
+  if (!text && audio instanceof Blob) {
+    if (audio.size < 1500) return json({ ok: false, reason: "empty" });
+    if (audio.size > MAX_CLIP_BYTES) return json({ ok: false, reason: "too_long" }, 413);
+    if (!AUDIO_TYPES.test((audio.type || "audio/webm").toLowerCase())) return json({ ok: false, reason: "error" }, 415);
+  }
 
-  const token = String(form?.get("token") ?? "").slice(0, 80) || null;
-  const rawPhone = String(form?.get("phone") ?? "");
+  const token = String(form.get("token") ?? "").slice(0, 80) || null;
+  const rawPhone = String(form.get("phone") ?? "");
   const phone = isValidPhone(rawPhone) ? normalizePhone(rawPhone) : null;
-  const code = /^\d{6}$/.test(String(form?.get("code") ?? "")) ? String(form?.get("code")) : null;
+  const code = /^\d{6}$/.test(String(form.get("code") ?? "")) ? String(form.get("code")) : null;
 
   const db = anonDb();
   const placeRes = token ? await db.rpc("place_by_token", { p_token: token }) : { data: null };
@@ -38,32 +50,58 @@ export async function POST(request: Request) {
 
   const gate = await db.rpc("voice_gate", { p_secret: env.secret, p_kind: "menu", p_ip_hash: ipHash(request, env.secret), p_phone: phone, p_place: placeId });
   if (gate.error) return json({ ok: false, reason: "error" }, 500);
-  const g = gate.data as { ok: boolean; reason?: string; id?: string; faq?: string; aliases?: Record<string, string> };
+  const g = gate.data as { ok: boolean; reason?: string; id?: string; faq?: string; nudges?: boolean; aliases?: Record<string, string> };
   if (!g.ok || !g.id) return json({ ok: false, reason: g.reason ?? "off" });
 
+  const setPath = (path: string) => db.rpc("voice_set_path", { p_secret: env.secret, p_id: g.id, p_path: path });
   const done = (p: Record<string, unknown>) => db.rpc("voice_done", { p_secret: env.secret, p_id: g.id, p: { model: env.model, prompt_version: PROMPT_VERSION, ...p } });
 
   try {
     const ctx = await loadContext(db, { phone, code, token, faq: g.faq ?? "", aliases: g.aliases ?? {} });
-    const data = Buffer.from(await audio.arrayBuffer()).toString("base64");
-    const res = await generateJson(env.key, {
-      model: env.model,
-      system: ctx.system,
-      parts: [{ text: ctx.dynamic }, { inline_data: { mime_type: mime.split(";")[0], data } }],
-      schema: RESPONSE_SCHEMA,
-    });
-    const draft = validateDraft(res.json, ctx.index, ctx.allowed);
-    const cost = estimateCost(env.model, res.usage);
+    let draft: VoiceDraft;
+    let path: "bot" | "ai_text" | "ai_audio";
+    let usage: Parameters<typeof estimateCost>[1] = undefined;
+    let latency = 0;
+    const started = Date.now();
+
+    const bot = text ? runBot(text, { items: ctx.items, allowed: ctx.allowed, aliases: g.aliases ?? {}, priceOf: ctx.priceOf, catalog: ctx.catalog, faq: g.faq ?? "", lang }) : null;
+    if (bot?.handled) {
+      draft = bot.draft;
+      path = "bot";
+      latency = Date.now() - started;
+    } else {
+      path = text ? "ai_text" : "ai_audio";
+      await setPath(path);
+      const parts = text
+        ? [{ text: ctx.dynamic.replace("Listen to the customer's clip and answer as JSON.", `The customer said (their phone's transcript of their voice): "${text.replace(/"/g, "'")}"\nAnswer as JSON.`) }]
+        : [{ text: ctx.dynamic }, { inline_data: { mime_type: ((audio as Blob).type || "audio/webm").split(";")[0], data: Buffer.from(await (audio as Blob).arrayBuffer()).toString("base64") } }];
+      const res = await generateJson(env.key, { model: env.model, system: ctx.system, parts, schema: RESPONSE_SCHEMA });
+      draft = validateDraft(res.json, ctx.index, ctx.allowed);
+      if (text) draft.transcript = text;
+      usage = res.usage;
+      latency = res.latencyMs;
+    }
+    if (path === "bot") await setPath("bot");
+
+    let nudge: Nudge | null = null;
+    if (g.nudges && wantsNudge) {
+      const ids = [...new Set(draft.lines.map((l) => l.menu_item_id))];
+      const pairs = ids.length ? ((await db.rpc("voice_pairings", { p_items: ids })).data as Record<string, string[]> | null) : null;
+      const replyLang = draft.language === "en" ? "en" : draft.language === "ar" ? "ar" : lang;
+      nudge = pickNudge(draft, { lang: replyLang, items: ctx.items, allowed: ctx.allowed, pairs: pairs ?? {}, events: ctx.catalog.events, vip: ctx.vip });
+    }
+
+    const cost = path === "bot" ? { tokens_in: 0, tokens_out: 0, cost_usd: 0 } : estimateCost(env.model, usage);
     await done({
       outcome: "ok",
       intent: draft.intent,
       transcript: draft.transcript,
-      draft: { lines: draft.lines, unsure: draft.unsure, sold_out: draft.sold_out },
+      draft: { lines: draft.lines, unsure: draft.unsure, sold_out: draft.sold_out, nudge: nudge?.kind ?? null },
       flag: draft.flag,
-      latency_ms: res.latencyMs,
+      latency_ms: latency,
       ...cost,
     });
-    return json({ ok: true, request_id: g.id, ...draft });
+    return json({ ok: true, request_id: g.id, path, ...draft, nudge });
   } catch (e) {
     const quota = e instanceof GeminiError && e.quota;
     await done({ outcome: quota ? "google_quota" : "error", error: String((e as Error)?.message ?? e).slice(0, 300) });
