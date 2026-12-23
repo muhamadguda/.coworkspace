@@ -101,7 +101,7 @@ export function OrderPad({ billId, customerId, placeId, title, open, onClose }: 
       {menu === null ? <p className="text-sm text-muted">{t("o.customMenuOffline")}</p> : null}
       {loading ? <p className="text-sm text-muted">{t("common.loading")}</p> : null}
       <SearchInput id="order-pad-search" value={q} onChange={setQ} />
-      <div className={cx("flex gap-1.5 overflow-x-auto pb-1", searching && "hidden")}>
+      <div id="order-pad-cats" className={cx("flex gap-1.5 overflow-x-auto pb-1 shrink-0", searching && "hidden")}>
         {cats.map((c) => (
           <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cx("h-10 px-3 shrink-0 rounded-[2px] border-2 font-semibold text-sm", cat === c.id ? "bg-strong text-bg border-strong" : "bg-surface border-line")}>
             {n(c)}

@@ -1054,4 +1054,46 @@ begin
   raise notice 'order tests: all passed';
 end $orders$;
 
+-- Cancellations: one cancel per op, a reason every time, and one list of what was cancelled.
+do $cx$
+declare uid uuid; c1 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); o1 uuid := gen_random_uuid(); i1 uuid := gen_random_uuid(); i2 uuid := gen_random_uuid();
+  item uuid; cop jsonb; r jsonb; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select mi.id into item from menu_items mi where mi.active and mi.available and mi.options = '[]'::jsonb order by mi.sort limit 1;
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990011')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
+    'items', jsonb_build_array(jsonb_build_object('id', i1, 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb), jsonb_build_object('id', i2, 'menu_item_id', item, 'qty', 2, 'options', '[]'::jsonb)))));
+
+  -- No reason, no cancel: neither for one item nor for the order.
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', i1, 'qty', 0, 'reason', ' ')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'reason_required'; end;
+  assert ok, 'item cancel needs a reason';
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', o1)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'reason_required'; end;
+  assert ok, 'order cancel needs a reason';
+
+  -- One item first, then the rest of the order; the order cancel replayed (offline resend) changes nothing.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', i1, 'qty', 0, 'reason', 'extra')));
+  cop := jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', o1, 'reason', 'wrong'));
+  perform staff_op9(cop);
+  r := staff_op9(cop);
+  assert coalesce((r->>'duplicate')::boolean, false), format('replayed cancel is a no-op: %s', r);
+  assert (select cancelled_at from orders where id = o1) is not null, 'order cancel keeps its time';
+
+  r := staff_cancellations(null, null);
+  assert jsonb_array_length(jsonb_path_query_array(r->'rows', '$[*] ? (@.order_id == $o)', jsonb_build_object('o', o1))) = 2, format('each item listed once: %s', r);
+  assert exists (select 1 from jsonb_array_elements(r->'rows') x where x->>'item_id' = i1::text and x->>'kind' = 'item' and x->>'reason' = 'extra'), 'item cancelled on its own, with its reason';
+  assert exists (select 1 from jsonb_array_elements(r->'rows') x where x->>'item_id' = i2::text and x->>'kind' = 'order' and x->>'reason' = 'wrong' and (x->>'qty')::int = 2), 'rest of the order, with the order''s reason';
+  perform set_config('role', 'postgres', true);
+  raise notice 'cancellation tests: all passed';
+end $cx$;
+
 rollback;

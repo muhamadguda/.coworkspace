@@ -1,5 +1,6 @@
 "use client";
 
+import { Cancellations } from "../components/Cancellations";
 import { useCallback, useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, rpc, supabase } from "@/lib/supabase";
@@ -250,12 +251,7 @@ export function Reports() {
             <Table title={t("rp.cashOuts")} empty={!data.cash_outs.length} empty_text={t("rp.empty")}>
               {data.cash_outs.map((r, i) => <Tr key={i} cells={[r.day.slice(5), r.reason, r.by, money(r.amount)]} />)}
             </Table>
-            <Table title={t("rp.cancellations")} empty={!data.cancellations.length} empty_text={t("rp.empty")}>
-              {data.cancellations.map((r) => <Tr key={r.order_id} cells={[time(r.at), r.reason, r.by, money(r.amount)]} />)}
-            </Table>
-            <Table title={t("rp.voided")} empty={!(data.voided_items ?? []).length} empty_text={t("rp.empty")}>
-              {(data.voided_items ?? []).map((r, i) => <Tr key={i} cells={[time(r.at), `${nm(r)} × ${r.qty}`, r.reason, r.by, money(r.amount)]} />)}
-            </Table>
+            <Cancellations key={`${data.from}:${data.to}`} from={data.from} to={data.to} title={t("cx.title")} />
           </NavSection>
       ) : null}
 

@@ -219,7 +219,7 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
     case "serve_order":
       return { ...s, orders: s.orders.map((o) => (o.id === p.order_id && o.status === "accepted" ? { ...o, status: "served" as const, served_at: at } : o)) };
     case "cancel_order":
-      return { ...s, customer_bundles: voidBundles(s, s.order_items.filter((i) => i.order_id === p.order_id).map((i) => i.id)), orders: s.orders.map((o) => (o.id === p.order_id && (o.status === "accepted" || o.status === "served") ? { ...o, status: "cancelled" as const, cancel_reason: p.reason } : o)) };
+      return { ...s, customer_bundles: voidBundles(s, s.order_items.filter((i) => i.order_id === p.order_id).map((i) => i.id)), orders: s.orders.map((o) => (o.id === p.order_id && (o.status === "accepted" || o.status === "served") ? { ...o, status: "cancelled" as const, cancel_reason: p.reason, cancelled_at: at } : o)) };
     case "move_bill": {
       const sess = p.place_id ? s.sessions.find((x) => x.place_id === p.place_id && x.status === "active") : undefined;
       return { ...s, bills: patch(s.bills, p.bill_id, () => ({ place_id: p.place_id ?? null, session_id: sess?.id ?? null })) };
