@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
 import { Button, Card, Empty, Field, Input, SearchInput, SectionTitle, Sheet, VipCrown, useToast } from "@/components/ui";
@@ -11,7 +11,7 @@ import { useIsOwner, useOnline } from "../hooks";
 import { customerById, openBills, placeById } from "../derive";
 import { useSnap } from "../hooks";
 import { BillCard } from "../components/BillCard";
-import { printBill, whatsappBill, whatsappReview } from "../receipts";
+import { loadBillSessions, printBill, whatsappBill, whatsappReview } from "../receipts";
 import { isTakeaway, shownPhone, whoLabel } from "@/lib/takeaway";
 
 export function BillsView() {
@@ -52,6 +52,12 @@ export function BillsView() {
   const allClosed = snap.bills.filter((b) => b.status === "closed");
   const closed = allClosed.filter(billHit).sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? "")).slice(0, 30);
   const openShown = open.filter(billHit);
+  // Reprints and WhatsApp bills show each time session's modes, so fetch the sessions the snapshot dropped.
+  const closedKey = closed.map((b) => b.session_id ?? "").join(",");
+  useEffect(() => {
+    if (closedKey.replaceAll(",", "")) void loadBillSessions(snap, closed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closedKey]);
 
   return (
     <div className="grid gap-6">

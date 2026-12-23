@@ -472,6 +472,9 @@ export const dict = {
   "r.paid": ["المدفوع", "Paid"],
   "r.payLater": ["آجل", "Pay later"],
   "r.no": ["رقم", "No."],
+  "r.span": ["من {a} لحد {b}", "{a} – {b}"],
+  "r.now": ["دلوقتي", "now"],
+  "r.shareOf": ["نصيبك من {total}", "Your share of {total}"],
 
   // bookings
   "bk.requests": ["طلبات حجز", "Requests"],
