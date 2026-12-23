@@ -15,6 +15,7 @@ import { Button, Input, Pill, cx } from "@/components/ui";
 import { getIdentity, type QrPlace } from "./local";
 import { placeOrder } from "./placeOrder";
 import { BookingCard } from "./BookingCard";
+import { LiveTalk } from "./LiveTalk";
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -196,6 +197,10 @@ export function Assistant({
   const [listening, setListening] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [askConsent, setAskConsent] = useState(false);
+  // Voice calls with Dot (Gemini Live), when the owner turned them on.
+  const [live, setLive] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const callAfterConsent = useRef(false);
   const sr = useRef<SR | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -210,8 +215,12 @@ export function Assistant({
 
   useEffect(() => {
     let alive = true;
-    rpc<{ on: boolean }>("voice_status")
-      .then((r) => alive && setOn(!!r?.on))
+    rpc<{ on: boolean; live?: boolean }>("voice_status")
+      .then((r) => {
+        if (!alive) return;
+        setOn(!!r?.on);
+        setLive(!!r?.live && typeof AudioContext !== "undefined" && !!navigator.mediaDevices?.getUserMedia);
+      })
       .catch(() => {});
     return () => {
       alive = false;
@@ -265,6 +274,12 @@ export function Assistant({
   function close() {
     if (listening) stopListening(true);
     setOpen(false);
+  }
+
+  /** The call takes the whole screen; the chat comes back when it ends, with what was agreed. */
+  function startCall() {
+    setOpen(false);
+    setCalling(true);
   }
 
   function openChat(listen: boolean) {
@@ -524,6 +539,26 @@ export function Assistant({
         </div>
       ) : null}
 
+      {calling ? (
+        <LiveTalk
+          catalog={catalog}
+          token={token}
+          open={calling}
+          onClose={() => {
+            setCalling(false);
+            setOpen(true);
+          }}
+          onAddLines={(lines) => {
+            onAddLines(lines);
+            // What the call put in the cart shows here, ready for the customer's Confirm.
+            setMsgs((x) => [...x, { id: uid(), who: "dots", text: t("as.callAdded"), added: lines }, { id: uid(), who: "dots", text: "", kind: "confirm" }]);
+          }}
+          onPick={onPick}
+          onReview={() => setOpen(true)}
+          onUnavailable={() => setLive(false)}
+        />
+      ) : null}
+
       {open ? (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <div
@@ -543,6 +578,26 @@ export function Assistant({
                   {listening ? t("as.listening") : busy ? t("as.thinking") : t("as.knows")}
                 </span>
               </div>
+              {live && online ? (
+                <button
+                  type="button"
+                  data-voice-call
+                  onClick={() => {
+                    if (localStorage.getItem(CONSENT_KEY) !== "1") {
+                      callAfterConsent.current = true;
+                      setAskConsent(true);
+                    } else startCall();
+                  }}
+                  disabled={busy || listening || calling}
+                  aria-label={t("v.live")}
+                  className="h-9 px-2.5 shrink-0 flex items-center gap-1.5 rounded-[2px] border-2 border-strong bg-surface text-sm font-semibold disabled:opacity-50"
+                >
+                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />
+                  </svg>
+                  <span className="hidden min-[400px]:inline">{t("v.live")}</span>
+                </button>
+              ) : null}
               {cartCount > 0 ? (
                 <Button size="sm" variant="accent" onClick={() => { close(); onReview(); }}>
                   {t("as.review")} <span className="num">{cartCount}</span>
@@ -619,7 +674,7 @@ export function Assistant({
                 <p className="text-sm">{t("v.consentBody")}</p>
                 <div className="flex gap-2 justify-end">
                   <Button size="sm" onClick={() => setAskConsent(false)}>{t("common.cancel")}</Button>
-                  <Button size="sm" variant="accent" onClick={() => { localStorage.setItem(CONSENT_KEY, "1"); setAskConsent(false); startListening(); }}>
+                  <Button size="sm" variant="accent" onClick={() => { localStorage.setItem(CONSENT_KEY, "1"); setAskConsent(false); if (callAfterConsent.current) { callAfterConsent.current = false; startCall(); } else startListening(); }}>
                     {t("v.consentOk")}
                   </Button>
                 </div>
