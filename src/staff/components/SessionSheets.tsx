@@ -123,7 +123,9 @@ export function EndSessionSheet({ session, open, onClose, onEnded }: { session: 
   const [split, setSplit] = useState<"booker" | "equal">("booker");
   const bills = billsInSession(snap, session.id);
   const bookerBill = bills.find((b) => b.customer_id === session.booker_customer_id) ?? bills[0];
-  const [selected, setSelected] = useState<string[]>(() => bills.map((b) => b.id));
+  // Equal split starts with the booker only: staff tick who shares, so someone who only ordered from
+  // this room's QR code is never charged a share by default.
+  const [selected, setSelected] = useState<string[]>([]);
 
   const fee = useMemo(() => liveRoomFee(snap, session, now, chargeOverstay), [snap, session, now, chargeOverstay]);
   // Booker's hour bundle (soonest to expire first). Only when the booker pays the room.
@@ -200,6 +202,7 @@ export function EndSessionSheet({ session, open, onClose, onEnded }: { session: 
         <fieldset className="grid gap-2">
           <legend className="font-semibold mb-1">{t("ss.split")}</legend>
           <Segmented value={split} onChange={setSplit} options={[{ value: "booker", label: t("ss.splitBooker") }, { value: "equal", label: t("ss.splitEqual") }]} />
+          {split === "equal" ? <p className="text-xs text-muted">{t("ss.splitPick")}</p> : null}
           {split === "equal" ? (
             <ul className="grid gap-1.5">
               {bills.map((b) => {
