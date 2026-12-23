@@ -16,6 +16,7 @@ import { getIdentity, type QrPlace } from "./local";
 import { placeOrder } from "./placeOrder";
 import { BookingCard } from "./BookingCard";
 import { LiveTalk } from "./LiveTalk";
+import { asksSomething, HISTORY_TURNS, TURN_CHARS, turnsToFold, type ChatState, type Turn } from "@/lib/chatMemory";
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -31,6 +32,8 @@ const CONSENT_KEY = "dots.voiceConsent.v2";
 const NUDGE_OFF_KEY = "dots.voiceNudgeOff";
 const REQUEST_KEY = "dots.voiceRequest";
 const CHAT_KEY = "dots.chat.v1";
+/** The rolling summary of older turns and the last message it covers. */
+const MEMORY_KEY = "dots.chat.mem.v1";
 
 type Nudge = { kind: "pair" | "swap" | "event" | "vip"; text: string; item_id?: string; event_id?: string };
 type Msg = {
@@ -301,13 +304,40 @@ export function Assistant({
   async function send(input: { text: string } | { audio: Blob }) {
     const me = getIdentity();
     const fd = new FormData();
-    const history = msgs.filter((m) => !m.error && m.text).slice(-6).map((m) => ({ who: m.who, text: m.text }));
+    // Chat memory: the turns since the last summary (at most 12), a small state object built here for free,
+    // and older turns to fold into the summary once a few pile up.
+    let mem: { summary?: string; through?: string } = {};
+    try {
+      mem = JSON.parse(store.get(MEMORY_KEY) ?? "{}") ?? {};
+    } catch {
+      /* start fresh */
+    }
+    const said = msgs.filter((m) => !m.error && m.text);
+    const foldedUpTo = mem.through ? said.findIndex((m) => m.id === mem.through) + 1 : 0;
+    const all: Turn[] = said.map((m) => ({ who: m.who, text: m.text.slice(0, TURN_CHARS) }));
+    const history = all.slice(Math.max(foldedUpTo, all.length - HISTORY_TURNS));
+    const fold = turnsToFold(all, foldedUpTo);
+    const lastDots = [...said].reverse().find((m) => m.who === "dots");
+    const pendingBooking = [...msgs].reverse().find((m) => m.draft?.booking && !m.booked)?.draft?.booking ?? null;
+    const state: ChatState = {
+      lang,
+      last_intent: lastDots?.draft?.intent,
+      open_question: lastDots && asksSomething(lastDots.text) ? lastDots.text.slice(0, 200) : undefined,
+      cart: cart.map((l) => ({ name: n(item(l.menu_item_id)) || "", qty: l.qty })).filter((l) => l.name),
+      booking: pendingBooking
+        ? { room: n(catalog.places?.find((p) => p.id === pendingBooking.place_id)) || undefined, day: pendingBooking.day, start: pendingBooking.start, minutes: pendingBooking.minutes }
+        : null,
+      summary: mem.summary,
+    };
+    const foldThrough = fold.length ? said[foldedUpTo + fold.length - 1]?.id : undefined;
     const mine: Msg = { id: uid(), who: "me", text: "text" in input ? input.text : t("as.voiceNote") };
     setMsgs((x) => [...x, mine]);
     if ("text" in input) fd.append("text", input.text);
     else fd.append("audio", input.audio, "clip");
     fd.append("lang", lang);
     fd.append("history", JSON.stringify(history));
+    fd.append("state", JSON.stringify(state));
+    if (fold.length) fd.append("fold", JSON.stringify(fold));
     if (store.get(NUDGE_OFF_KEY) === "1") fd.append("nudge", "0");
     if (token) fd.append("token", token);
     if (me.phone) fd.append("phone", me.phone);
@@ -321,8 +351,9 @@ export function Assistant({
         if (["off", "paused", "quota", "blocked"].includes(body.reason ?? "")) setOn(false);
         return;
       }
-      const d = body as VoiceDraft & { request_id: string; nudge?: Nudge | null };
+      const d = body as VoiceDraft & { request_id: string; nudge?: Nudge | null; summary?: string; folded?: number };
       store.set(REQUEST_KEY, d.request_id);
+      if (d.summary && foldThrough) store.set(MEMORY_KEY, JSON.stringify({ summary: d.summary, through: foldThrough }));
       const added = d.lines.filter((l) => !l.needs_choice).map(toCartLine);
       if (added.length) onAddLines(added);
       setMsgs((x) => {
@@ -653,7 +684,11 @@ export function Assistant({
                 )}
                 {busy ? (
                   <DotsSays>
-                    <span className="text-muted">{t("as.thinking")}</span>
+                    <span role="status" aria-label={t("as.thinking")} className="dot-typing" data-chat-typing>
+                      <i />
+                      <i />
+                      <i />
+                    </span>
                   </DotsSays>
                 ) : null}
               </div>
