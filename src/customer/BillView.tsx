@@ -13,6 +13,7 @@ import { ChoicePicker, selList, selOf } from "@/components/ChoicePicker";
 import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Sheet, Toggle, VipCrown, useToast } from "@/components/ui";
 import { vipOff } from "@/lib/vip";
 import { getIdentity, setIdentity } from "./local";
+import { bindDevice, codeFor } from "./devicePass";
 
 type BillData = {
   customer: { name: string; phone: string; code: string };
@@ -47,6 +48,8 @@ export function BillView() {
   const errText = useErrorText();
   const [phone, setPhone] = useState(() => getIdentity().phone);
   const [code, setCode] = useState(() => getIdentity().code);
+  // Asked only when this browser may not use the number on its own (see devicePass).
+  const [askCode, setAskCode] = useState(false);
   const [data, setData] = useState<BillData | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,16 +57,22 @@ export function BillView() {
   // A line whose choices (sugar, spicy...) the customer is changing, until the order is served.
   const [choosing, setChoosing] = useState<{ id: string; name: string; groups: OptionGroup[]; sel: Record<string, string> } | null>(null);
 
-  const load = useCallback(async (p: string, c: string, quiet = false) => {
+  const load = useCallback(async (p: string, typed: string, quiet = false) => {
     if (!quiet) setBusy(true);
     try {
-      const res = await rpc<BillData>("customer_bill4", { p_phone: normalizePhone(p), p_code: c.trim() });
+      // Phone only: the code comes for this browser when nothing points to someone else.
+      const c = await codeFor(p, typed);
+      if (!c) throw new Error("customer_not_found");
+      const res = await rpc<BillData>("customer_bill4", { p_phone: normalizePhone(p), p_code: c });
       setData(res);
       setError(null);
       const prev = getIdentity();
-      setIdentity({ phone: normalizePhone(p), code: c.trim(), name: res.customer.name || prev.name });
+      setIdentity({ phone: normalizePhone(p), code: c, name: res.customer.name || prev.name });
+      bindDevice(p, c);
     } catch (e) {
-      if (!quiet) setError(errText(isNetworkError(e) ? "network" : errorCode(e)));
+      const ec = isNetworkError(e) ? "network" : errorCode(e);
+      if (ec === "code_required") setAskCode(true);
+      if (!quiet) setError(errText(ec));
     } finally {
       if (!quiet) setBusy(false);
     }
@@ -121,11 +130,13 @@ export function BillView() {
         <Field label={t("common.phone")}>
           <Input id="bill-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
         </Field>
-        <Field label={t("common.code")}>
-          <Input id="bill-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-        </Field>
+        {askCode ? (
+          <Field label={t("common.code")}>
+            <Input id="bill-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+          </Field>
+        ) : null}
         {error ? <p className="text-busy font-semibold text-sm">{error}</p> : null}
-        <Button variant="primary" busy={busy} disabled={!isValidPhone(phone) || code.length !== 6} onClick={() => load(phone, code)}>
+        <Button variant="primary" busy={busy} disabled={!isValidPhone(phone) || (askCode && code.length !== 6)} onClick={() => load(phone, askCode ? code : "")}>
           {t("c.showBill")}
         </Button>
       </Card>

@@ -1699,4 +1699,40 @@ begin
   raise notice 'voice live tests: all passed';
 end $vlive$;
 
+-- Phone-only sign-in: the code comes to a browser only when nothing points to someone else.
+do $phone$
+declare r jsonb; mo uuid; ha uuid; st uuid; dm text := 'devmohamed000000001'; dx text := 'devfresh0000000000002'; dy text := 'devother0000000000003';
+  fpm text := 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; fpz text := 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+begin
+  insert into customers (phone, name, code) values ('01055512301', 'Mohamed', '481516') returning id into mo;
+  insert into customers (phone, name, code) values ('01055512302', 'Hamza', '234223') returning id into ha;
+  perform set_config('role', 'anon', true);
+  assert (customer_device_pass('01055512399', null, dm, fpm)->>'known')::boolean = false, 'a new number: nothing to tie';
+  -- Mohamed on his phone, first time: phone only is enough, and the device is now his.
+  r := customer_device_pass('01055512301', null, dm, fpm);
+  assert r->>'code' = '481516', format('phone only gets the code: %s', r);
+  -- He logs out and types Hamza's number on the same phone: blocked.
+  assert customer_device_pass('01055512302', null, dm, fpm)->>'error' = 'code_required', 'another account on a tied device needs the code';
+  -- He clears the browser (new device id), same phone: the fingerprint still points to him.
+  assert customer_device_pass('01055512302', null, dx, fpm)->>'why' = 'fingerprint', 'fingerprint catches a cleared browser';
+  assert customer_device_pass('01055512301', null, dx, fpm)->>'code' is not null, 'his own number still works';
+  -- Hamza on his own phone: fine. With the right code a device can move.
+  assert customer_device_pass('01055512302', null, dy, fpz)->>'code' is not null, 'Hamza on his own phone';
+  assert customer_device_pass('01055512302', '234223', dm, fpm)->>'code' is not null, 'right code ties any device';
+  assert customer_device_pass('01055512302', '000000', dm, fpm)->>'error' = 'customer_not_found', 'wrong code';
+  -- Station members and pay-later customers keep their code.
+  perform set_config('role', 'postgres', true);
+  update customers set debt_limit = 500 where id = mo;
+  delete from customer_devices where customer_id = mo;
+  perform set_config('role', 'anon', true);
+  assert customer_device_pass('01055512301', null, 'devnew00000000000004', 'cccccccccccccccccccccccccccccccc')->>'why' = 'account', 'pay-later keeps the code';
+  -- Anon can't read the tables.
+  begin
+    perform count(*) from customer_devices;
+    assert false, 'anon read customer_devices';
+  exception when insufficient_privilege then null; end;
+  perform set_config('role', 'postgres', true);
+  raise notice 'phone-only sign-in tests: all passed';
+end $phone$;
+
 rollback;
