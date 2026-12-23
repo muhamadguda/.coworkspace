@@ -10,6 +10,7 @@ import { MAX_CLIP_SECONDS, REASON_TEXT, type VoiceDraft } from "@/lib/voice";
 import type { CartLine, Catalog, ChosenOption, MenuItem } from "@/lib/types";
 import { Button, Sheet, cx } from "@/components/ui";
 import { getIdentity } from "./local";
+import { LiveTalk } from "./LiveTalk";
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -93,6 +94,9 @@ export function VoiceOrder({
   const { t, n, lang } = useI18n();
   const online = useOnline();
   const [on, setOn] = useState(false);
+  const [live, setLive] = useState(false);
+  const [talking, setTalking] = useState(false);
+  const [liveNext, setLiveNext] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [seconds, setSeconds] = useState(0);
   const [draft, setDraft] = useState<VoiceDraft | null>(null);
@@ -108,8 +112,12 @@ export function VoiceOrder({
   useEffect(() => {
     let alive = true;
     if (typeof window === "undefined" || (!speechRecognition() && (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia))) return;
-    rpc<{ on: boolean }>("voice_status")
-      .then((r) => alive && setOn(!!r?.on))
+    rpc<{ on: boolean; live?: boolean }>("voice_status")
+      .then((r) => {
+        if (!alive) return;
+        setOn(!!r?.on);
+        setLive(!!r?.live && typeof AudioContext !== "undefined" && !!navigator.mediaDevices?.getUserMedia);
+      })
       .catch(() => {});
     return () => {
       alive = false;
@@ -309,6 +317,41 @@ export function VoiceOrder({
         )}
       </button>
 
+      {live ? (
+        <button
+          type="button"
+          data-voice-live-button
+          aria-label={t("v.live")}
+          disabled={phase === "recording" || phase === "thinking"}
+          onClick={() => {
+            if (localStorage.getItem(CONSENT_KEY) !== "1") {
+              setLiveNext(true);
+              setPhase("consent");
+            } else setTalking(true);
+          }}
+          className={cx(
+            "fixed z-40 end-5 size-12 rounded-full border-2 border-strong grid place-items-center shadow-lg bg-surface text-strong",
+            raised ? "bottom-40" : "bottom-[5.5rem]",
+          )}
+          style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}
+        >
+          <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2" />
+          </svg>
+        </button>
+      ) : null}
+
+      {talking ? <LiveTalk
+        catalog={catalog}
+        token={token}
+        open={talking}
+        onClose={() => setTalking(false)}
+        onAddLines={onAddLines}
+        onPick={onPick}
+        onReview={onReview}
+        onUnavailable={() => setLive(false)}
+      /> : null}
+
       <Sheet
         open={phase === "consent"}
         onClose={close}
@@ -321,7 +364,10 @@ export function VoiceOrder({
             onClick={() => {
               localStorage.setItem(CONSENT_KEY, "1");
               setPhase("idle");
-              start();
+              if (liveNext) {
+                setLiveNext(false);
+                setTalking(true);
+              } else start();
             }}
           >
             {t("v.consentOk")}
