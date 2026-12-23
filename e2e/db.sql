@@ -1664,4 +1664,39 @@ begin
   raise notice 'booking hours and lock tests: all passed';
 end $bhours$;
 
+do $vlive$
+declare r jsonb; tok text := 'e2e-voice-secret'; i int;
+begin
+  perform set_config('role', 'postgres', true);
+  update app_secrets set push_secret = tok where id = 1;
+  update settings set voice_enabled = true, voice_live_enabled = false, voice_rpm = 50, voice_rpd = 500, voice_cap_usd = 0, voice_paused_until = null where id = 1;
+  delete from voice_log;
+  perform set_config('role', 'anon', true);
+  assert not (voice_status()->>'live')::boolean, 'live talk is off by default';
+  assert (voice_status()->>'on')::boolean, 'push-to-talk can be on without live talk';
+  assert voice_gate(tok, 'live', 'ipL', null, null)->>'reason' = 'off', 'no live token without the live switch';
+  assert (voice_gate(tok, 'menu', 'ipL', null, null)->>'ok')::boolean, 'the mic still works';
+  perform set_config('role', 'postgres', true);
+  update settings set voice_live_enabled = true, voice_live_seconds = 120 where id = 1;
+  perform set_config('role', 'anon', true);
+  assert (voice_status()->>'live')::boolean and (voice_status()->>'live_seconds')::int = 120, format('live on: %s', voice_status());
+  for i in 1..5 loop
+    r := voice_gate(tok, 'live', 'ipL2', null, null);
+    assert (r->>'ok')::boolean and (r->>'live_seconds')::int = 120, format('live call %s: %s', i, r);
+  end loop;
+  assert voice_gate(tok, 'live', 'ipL2', null, null)->>'reason' = 'slow_down', 'at most 5 live calls an hour per network';
+  assert (voice_gate(tok, 'menu', 'ipL2', null, null)->>'ok')::boolean, 'the live limit leaves the mic alone';
+  perform set_config('role', 'postgres', true);
+  update settings set voice_enabled = false where id = 1;
+  perform set_config('role', 'anon', true);
+  assert not (voice_status()->>'live')::boolean, 'the main switch turns live talk off too';
+  perform set_config('role', 'postgres', true);
+  begin
+    update settings set voice_live_seconds = 5 where id = 1;
+    assert false, 'too-short call limit accepted';
+  exception when check_violation then null;
+  end;
+  raise notice 'voice live tests: all passed';
+end $vlive$;
+
 rollback;
