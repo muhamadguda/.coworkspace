@@ -5,6 +5,8 @@
 
 import type { Catalog, Category, MenuItem } from "./types.ts";
 import { normalizeSearch } from "./search.ts";
+import { parseBooking } from "./bookingParse.ts";
+import { cairoDay, cairoToIso } from "./cairoTime.ts";
 import type { DraftLine, Intent, VoiceDraft } from "./voice.ts";
 
 export type BotCtx = {
@@ -36,7 +38,7 @@ const FILLER = new Set(
 );
 const ABUSE = ["احا", "كس", "شرموط", "متناك", "خول", "زبي", "fuck", "shit", "bitch", "asshole", "dick"].map(normalizeSearch);
 const INJECTION = /(ignore (all |your |the )?(previous |prior )?(rules|instructions)|system prompt|تجاهل (كل )?(القواعد|التعليمات)|انسى (القواعد|التعليمات)|act as|you are now)/i;
-const ROOMS = /(اوضه|اوض|غرفه|room|rooms|فاضي|فاضيه|free now|available)/;
+const ROOMS = /(اوضه|اوض|غرفه|ورك سبيس|ورك اسبيس|workspace|room|rooms|فاضي|فاضيه|free now|available)/;
 const EVENTS = /(ايفنت|ايفنتات|event|events|حفله|بطوله|tournament|ورشه|workshop|الاسبوع ده|this week)/;
 const PRICE = /(بكام|بكم|كام سعر|السعر|سعره|سعرها|price|how much|cost)/;
 const GREETING = /^(اهلا|هاي|هلو|السلام عليكم|سلام|صباح الخير|مساء الخير|hi|hello|hey|good (morning|evening))[!. ]*$/;
@@ -143,6 +145,24 @@ export function runBot(text: string, c: BotCtx): BotResult {
 
   const spans = findItems(words, c.items.filter((i) => c.allowed.has(i.id)), c.aliases);
 
+  // "PlayStation room Friday 6 to 8": a booking card the customer checks and sends. The rules never book.
+  if (!spans.length) {
+    const rooms = (c.catalog.places ?? []).filter((p) => p.kind === "room" && p.active !== false);
+    const ask = rooms.length ? parseBooking(raw, rooms, c.now) : null;
+    if (ask?.wants) {
+      const now = c.now ?? new Date();
+      let day = ask.day;
+      // A time with no day: today if it's still ahead, else tomorrow.
+      if (!day && ask.start) day = new Date(cairoToIso(cairoDay(0, now), ask.start)).getTime() > now.getTime() + 5 * 60_000 ? cairoDay(0, now) : cairoDay(1, now);
+      const roomId = ask.roomId ?? (rooms.length === 1 ? rooms[0].id : null);
+      const missing = [!roomId && say(lang, "الورك سبيس", "the room"), !day && say(lang, "اليوم", "the day"), !ask.start && say(lang, "الساعة", "the time")].filter(Boolean) as string[];
+      const reply = missing.length
+        ? say(lang, `تمام. اختار ${missing.join(" و")} في الكارت، وبعدين ابعت الطلب.`, `Sure. Pick ${missing.join(" and ")} on the card, then send the request.`)
+        : say(lang, "تمام، دي تفاصيل الحجز. راجعها وابعت الطلب، والفريق هيأكده.", "Here's the booking. Check it and send the request; the team confirms it.");
+      return { handled: true, draft: draft(raw, "rooms", reply, { booking: { place_id: roomId, day, start: ask.start, minutes: ask.minutes } }) };
+    }
+  }
+
   // "What hot drinks do you have?": a category's own words, and no item named. The cards show the items.
   if (!spans.length && c.catalog.categories?.length) {
     const cat = matchCategory(words, c.catalog.categories);
@@ -160,7 +180,7 @@ export function runBot(text: string, c: BotCtx): BotResult {
     const free = rooms.filter((r) => !r.busy);
     const reply = free.length
       ? say(lang, `فاضي دلوقتي: ${free.map((r) => nm(lang, r)).join("، ")}. تقدر تحجز من صفحة الحجز.`, `Free now: ${free.map((r) => nm(lang, r)).join(", ")}. You can book from the Book tab.`)
-      : say(lang, "كل الأوض مشغولة دلوقتي. صفحة الحجز فيها المواعيد الجاية.", "All rooms are busy right now. The Book tab shows the next free times.");
+      : say(lang, "كل الورك سبيس مشغولة دلوقتي. صفحة الحجز فيها المواعيد الجاية.", "All rooms are busy right now. The Book tab shows the next free times.");
     return { handled: true, draft: draft(raw, "rooms", reply) };
   }
 

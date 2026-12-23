@@ -18,6 +18,9 @@ export type Settings = {
   billing_step_minutes: number;
   grace_minutes: number;
   day_rollover_hour: number;
+  /** Shop hours, Cairo "HH:MM"; both empty = open all day. A close before the open is after midnight. */
+  open_time?: string | null;
+  close_time?: string | null;
   booking_warning_minutes: number;
   staff_discount_max_percent: number;
   staff_discount_max_amount: number;
@@ -293,7 +296,7 @@ export type PublicEvent = {
 };
 
 export type Catalog = {
-  settings: Pick<Settings, "venue_name" | "venue_address" | "venue_whatsapp" | "min_session_minutes" | "billing_step_minutes" | "grace_minutes" | "day_rollover_hour">;
+  settings: Pick<Settings, "venue_name" | "venue_address" | "venue_whatsapp" | "min_session_minutes" | "billing_step_minutes" | "grace_minutes" | "day_rollover_hour" | "open_time" | "close_time">;
   categories: Category[];
   items: MenuItem[];
   modes: Mode[];

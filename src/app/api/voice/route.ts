@@ -102,7 +102,7 @@ export async function POST(request: Request) {
         ? [{ text: ctx.dynamic.replace("Listen to the customer's clip and answer as JSON.", `${history}The customer wrote or said (their phone's transcript of their voice): "${text.replace(/"/g, "'")}"\nAnswer as JSON.`) }]
         : [{ text: ctx.dynamic }, { inline_data: { mime_type: ((audio as Blob).type || "audio/webm").split(";")[0], data: Buffer.from(await (audio as Blob).arrayBuffer()).toString("base64") } }];
       const res = await generateJson(env.key, { model: env.model, system: ctx.system, parts, schema: RESPONSE_SCHEMA });
-      draft = validateDraft(res.json, ctx.index, ctx.allowed);
+      draft = validateDraft(res.json, ctx.index, ctx.allowed, (ctx.catalog.places ?? []).filter((p) => p.kind === "room" && p.active !== false));
       if (text) draft.transcript = text;
       usage = res.usage;
       latency = res.latencyMs;

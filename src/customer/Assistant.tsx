@@ -14,6 +14,7 @@ import type { CartLine, Catalog, ChosenOption, MenuItem, OrderStatus } from "@/l
 import { Button, Pill, cx } from "@/components/ui";
 import { getIdentity, type QrPlace } from "./local";
 import { placeOrder } from "./placeOrder";
+import { BookingCard } from "./BookingCard";
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -44,6 +45,8 @@ type Msg = {
   kind?: "confirm" | "placed";
   orderId?: string;
   code?: string | null;
+  /** A booking request sent from this message's card. */
+  booked?: { id: string; code: string | null } | null;
 };
 
 // The browser's own speech-to-text, where it has one (Chrome, Edge, Safari): the words go to our rules first,
@@ -158,6 +161,7 @@ export function Assistant({
   onPick,
   onReview,
   onPlaced,
+  onBook,
 }: {
   catalog: Catalog;
   token: string | null;
@@ -169,6 +173,8 @@ export function Assistant({
   station: { id: string; name: string } | null;
   /** After the customer confirms in the chat and the order is placed. */
   onPlaced: (code: string | null, orderId: string) => void;
+  /** Opens the Book tab, for what the chat's card can't do (notes, group size, open-ended). */
+  onBook: () => void;
   onAddLines: (lines: CartLine[]) => void;
   onRemoveLines: (lines: CartLine[]) => void;
   onPick: (item: MenuItem) => void;
@@ -566,6 +572,17 @@ export function Assistant({
                     ) : null
                   ) : m.kind === "placed" ? (
                     <PlacedCard key={m.id} orderId={m.orderId!} code={m.code ?? null} />
+                  ) : m.draft?.booking ? (
+                    <div key={m.id} className="grid gap-2">
+                      <DotsSays error={m.error}>{reply(m)}</DotsSays>
+                      <BookingCard
+                        catalog={catalog}
+                        ask={m.draft.booking}
+                        sent={m.booked ?? null}
+                        onSent={(b) => setMsgs((x) => x.map((y) => (y.id === m.id ? { ...y, booked: b } : y)))}
+                        onMore={() => { close(); onBook(); }}
+                      />
+                    </div>
                   ) : (
                     <DotsSays key={m.id} error={m.error}>
                       {reply(m)}

@@ -8,25 +8,10 @@ import { isOpenBooking, modeFits, rateFor } from "@/lib/pricing";
 import type { Catalog } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, Segmented, Select, SectionTitle, Sheet, StatusDot, Textarea } from "@/components/ui";
 import { getIdentity, setIdentity } from "./local";
+import { cairoDay, cairoToIso } from "@/lib/cairoTime";
 import { NotifyButton } from "@/components/NotifyButton";
 
-// Builds an ISO timestamp from a Cairo wall-clock date + time.
-function cairoToIso(date: string, time: string): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const [hh, mm] = time.split(":").map(Number);
-  const guess = Date.UTC(y, m - 1, d, hh, mm);
-  const offsetMin = (ms: number) => {
-    const p = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Cairo", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms));
-    const g = (t: string) => Number(p.find((x) => x.type === t)?.value);
-    return (Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute")) - ms) / 60000;
-  };
-  return new Date(guess - offsetMin(guess) * 60000).toISOString();
-}
-
-function cairoToday(offsetDays = 0) {
-  const d = new Date(Date.now() + offsetDays * 86400000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-}
+const cairoToday = (offsetDays = 0) => cairoDay(offsetDays);
 
 export function BookView({ catalog }: { catalog: Catalog }) {
   const { t, n, money, time, date, dur } = useI18n();

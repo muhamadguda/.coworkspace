@@ -115,7 +115,7 @@ export function CustomerApp() {
         ) : !catalog ? (
           <MenuSkeleton />
         ) : tab === "menu" ? (
-          <MenuView catalog={catalog} place={place} onRefresh={load} />
+          <MenuView catalog={catalog} place={place} onRefresh={load} onBook={() => setTab("book")} />
         ) : tab === "bill" ? (
           <BillView />
         ) : (
