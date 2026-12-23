@@ -157,6 +157,7 @@ export type Order = {
   accepted_at: string | null;
   served_at: string | null;
   cancel_reason: string | null;
+  cancelled_at?: string | null;
 };
 
 export type ChosenOption = { group_id: string; choice_id: string; group_ar: string; group_en: string; choice_ar: string; choice_en: string };

@@ -110,3 +110,44 @@ test("counter takeaway for a customer with a custom menu shows their menu and pr
   await expect(pad.getByRole("button", { name: /^Espresso/ })).toBeVisible();
   await expect(tea).toContainText("7");
 });
+
+test("on a phone, the pad's category tabs show, and one item cancels on its own with its reason", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  const phone = "017" + String(Date.now()).slice(-8);
+  const owner = sql(`select user_id from staff_profiles where phone = '01000000001'`);
+  const asOwner = `select set_config('request.jwt.claims', json_build_object('sub', '${owner}', 'role', 'authenticated')::text, false);`;
+  const cust = crypto.randomUUID();
+  const bill = crypto.randomUUID();
+  sql(`${asOwner} select public.staff_op3('{"id":"${crypto.randomUUID()}","type":"ensure_customer","payload":{"id":"${cust}","phone":"${phone}"}}'::jsonb);`);
+  sql(`${asOwner} select public.staff_op3('{"id":"${crypto.randomUUID()}","type":"open_bill","payload":{"id":"${bill}","customer_id":"${cust}"}}'::jsonb);`);
+
+  await signIn(page);
+  const card = page.locator(`[data-bill="${bill}"]`);
+  await card.getByRole("button", { name: "Add items" }).click();
+  const pad = page.getByRole("dialog");
+  // The tab strip used to be squeezed to a thin empty bar once the menu was taller than the sheet.
+  const firstTab = pad.locator("#order-pad-cats button").first();
+  await expect(firstTab).toBeVisible();
+  expect((await firstTab.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+
+  // Two plain items (no options sheet), regular menu, in stock.
+  const names = sql(`select string_agg(name_en, '|' order by sort) from (select name_en, sort from menu_items where active and public and available and options = '[]'::jsonb and (not track_stock or stock_qty > 5) order by sort limit 2) x`).split("|");
+  for (const name of names) {
+    await pad.locator("#order-pad-search").fill(name);
+    await pad.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).first().click();
+  }
+  await pad.getByRole("button", { name: /^Add to bill/ }).click();
+
+  await expect(card.getByRole("button", { name: "Cancel whole order (2 items)" })).toBeVisible();
+  await card.locator("[data-cancel-item]").first().click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("button", { name: "Cancel item" })).toBeDisabled();
+  await sheet.locator("#void-reason").fill("extra");
+  await sheet.getByRole("button", { name: "Cancel item" }).click();
+  await expect(card.locator("[data-cancel-item]")).toHaveCount(1);
+  await expect(card.getByRole("button", { name: "Cancel order" })).toBeVisible();
+  const list = card.locator("[data-cancelled-list]");
+  await expect(list.locator("summary")).toHaveText("Cancelled (1)");
+  await list.locator("summary").click();
+  await expect(list).toContainText("extra");
+});

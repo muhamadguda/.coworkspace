@@ -238,7 +238,11 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
             ×
           </button>
         </div>
-        <div className="overflow-y-auto px-4 py-4 grid gap-4">{children}</div>
+        {/* The scroller holds a plain grid: a grid that is itself the height-limited scroller squeezes rows
+            that scroll sideways (overflow-x) to nothing, like the order pad's category tabs. */}
+        <div className="overflow-y-auto min-h-0 px-4 py-4">
+          <div className="grid gap-4">{children}</div>
+        </div>
         {footer ? <div className="border-t-2 border-line px-4 py-3 flex flex-wrap gap-2 justify-end">{footer}</div> : null}
       </div>
     </div>

@@ -8,6 +8,7 @@ import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, She
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { customerById, isLowStock, itemsOf, openBillOfCustomer, orderTotal, placeById } from "../derive";
 import { StockSheet } from "../components/StockSheet";
+import { Cancellations } from "../components/Cancellations";
 import { dispatch, uuid } from "../store";
 import { useNow, useSnap } from "../hooks";
 
@@ -29,6 +30,7 @@ export function OrdersView() {
       </section>
     </div>
     <Availability />
+    <Cancellations title={t("cx.today")} />
     </div>
   );
 }
