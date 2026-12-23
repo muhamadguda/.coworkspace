@@ -4,11 +4,13 @@ import { Cancellations } from "../components/Cancellations";
 import { useCallback, useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, rpc, supabase } from "@/lib/supabase";
-import { businessDay, round2 } from "@/lib/billing";
+import { round2 } from "@/lib/billing";
 import { Button, Card, Empty, Field, Input, SectionTitle, Segmented, Spinner, cx } from "@/components/ui";
 import { useSnap } from "../hooks";
 import { NavSection, SectionNav } from "../SectionNav";
 import { TodayCard } from "./TodayCard";
+import { DayBills } from "./DayBills";
+import { currentBusinessDay } from "../derive";
 import { EXPENSE_CATEGORIES, catKey } from "./ExpensesAdmin";
 import type { Expense } from "@/lib/types";
 import { shownPhone, whoLabel } from "@/lib/takeaway";
@@ -74,7 +76,7 @@ export function Reports() {
   const { t, money, dur, lang, time } = useI18n();
   const errText = useErrorText();
   const snap = useSnap();
-  const today = businessDay(new Date(), snap.settings.day_rollover_hour);
+  const today = currentBusinessDay(snap, new Date());
   const [range, setRange] = useState<"today" | "yesterday" | "week" | "month" | "custom">("today");
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
@@ -164,6 +166,7 @@ export function Reports() {
       <SectionNav label={t("rp.title")} items={[
         { id: "rp-today", label: t("rp.today") }, { id: "rp-totals", label: t("rp.title") },
         ...(data ? [{ id: "rp-details", label: t("rp.details") }] : []),
+        { id: "rp-daybills", label: t("db.title") },
         { id: "rp-calls", label: t("rp.calls") }, { id: "rp-health", label: t("rp.health") },
       ]} />
       <NavSection id="rp-today"><TodayCard /></NavSection>
@@ -258,6 +261,8 @@ export function Reports() {
             <Cancellations key={`${data.from}:${data.to}`} from={data.from} to={data.to} title={t("cx.title")} />
           </NavSection>
       ) : null}
+
+      <NavSection id="rp-daybills"><DayBills initialDay={today} /></NavSection>
 
       <NavSection id="rp-calls"><CallsAndChecks key={`${from}:${to}`} from={from} to={to} /></NavSection>
 
