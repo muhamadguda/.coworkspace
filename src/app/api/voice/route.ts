@@ -2,11 +2,13 @@ import { generateJson, GeminiError } from "@/lib/gemini.server";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { estimateCost, MAX_CLIP_BYTES, PROMPT_VERSION, RESPONSE_SCHEMA, validateDraft, type VoiceDraft } from "@/lib/voice";
 import { pickNudge, runBot, type Nudge } from "@/lib/voiceBot";
+import { decide, decisionCost, routeAnswer } from "@/lib/voiceRouter";
 import { anonDb, ipHash, loadContext, sameSite, voiceEnv } from "@/lib/voiceServer";
 
 // Voice on the customer menu. Bot first, model only on a miss:
 //  - text (the browser's own speech-to-text): the rules in voiceBot answer exact orders, prices, rooms now,
-//    events, FAQ lines, greetings and staff calls at no cost; anything else goes to Gemini as text.
+//    events, FAQ lines, greetings and staff calls at no cost. On a miss, one Gemini Decision call sorts the
+//    message (voiceRouter) and code answers what it is sure of; only the rest goes to Gemini as text.
 //  - audio (browsers without speech-to-text): one Gemini call hears and parses the clip.
 // Nothing is ordered here: the customer reviews the cart and taps Send. dots never stores the audio.
 
@@ -91,8 +93,17 @@ export async function POST(request: Request) {
     const started = Date.now();
 
     const bot = text ? runBot(text, { items: ctx.items, allowed: ctx.allowed, aliases: g.aliases ?? {}, priceOf: ctx.priceOf, catalog: ctx.catalog, faq: g.faq ?? "", lang }) : null;
+    // The Decision router: off with VOICE_ROUTER=off; any failure just means Flash-Lite answers.
+    const routed = text && !bot?.handled && process.env.VOICE_ROUTER !== "off" ? await decide(env.key, process.env.GEMINI_DECISION_MODEL || "gemini-decision-2", text) : null;
+    const routerDraft = routed ? routeAnswer(routed.decision, text, { lang, catalog: ctx.catalog }) : null;
+    const routerCost = routed ? decisionCost(routed.decision.tokens) : 0;
     if (bot?.handled) {
       draft = bot.draft;
+      path = "bot";
+      latency = Date.now() - started;
+    } else if (routerDraft && routed) {
+      // Answered by code on the router's word: logged as a rules answer, with the Decision model and its cost.
+      draft = routerDraft;
       path = "bot";
       latency = Date.now() - started;
     } else {
@@ -117,12 +128,20 @@ export async function POST(request: Request) {
       nudge = pickNudge(draft, { lang: replyLang, items: ctx.items, allowed: ctx.allowed, pairs: pairs ?? {}, events: ctx.catalog.events, vip: ctx.vip });
     }
 
-    const cost = path === "bot" ? { tokens_in: 0, tokens_out: 0, cost_usd: 0 } : estimateCost(env.model, usage);
+    const base = path === "bot" ? { tokens_in: routerDraft && routed ? routed.decision.tokens : 0, tokens_out: 0, cost_usd: 0 } : estimateCost(env.model, usage);
+    const cost = { ...base, cost_usd: Math.round((base.cost_usd + routerCost) * 1e6) / 1e6 };
     await done({
+      ...(routerDraft && routed ? { model: routed.model } : {}),
       outcome: "ok",
       intent: draft.intent,
       transcript: draft.transcript,
-      draft: { lines: draft.lines, unsure: draft.unsure, sold_out: draft.sold_out, nudge: nudge?.kind ?? null },
+      draft: {
+        lines: draft.lines,
+        unsure: draft.unsure,
+        sold_out: draft.sold_out,
+        nudge: nudge?.kind ?? null,
+        router: routed ? { topic: routed.decision.topic, conf: Math.round(routed.decision.topicConf * 100) / 100, answered: !!routerDraft, model: routed.model } : null,
+      },
       flag: draft.flag,
       latency_ms: latency,
       ...cost,

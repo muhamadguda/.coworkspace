@@ -77,6 +77,20 @@ end $$;
 revoke all on function public.owner_shift_log(date, date) from public, anon;
 grant execute on function public.owner_shift_log(date, date) to authenticated;
 
+-- Shift tills: a new till only closes the drawer of the day it took over from, never an older day left open.
+do $$
+declare d text;
+begin
+  d := pg_get_functiondef('public.staff_till_op(jsonb)'::regprocedure);
+  if position('d.business_day >= prev.business_day' in d) > 0 then return; end if;
+  if position('where d.business_day < v_day and d.closed_at is null;' in d) = 0 then raise exception 'patch staff_till_op failed'; end if;
+  d := replace(d, 'where d.business_day < v_day and d.closed_at is null;',
+    'where d.business_day < v_day and d.closed_at is null and prev.id is not null and d.business_day >= prev.business_day;');
+  d := replace(d, 'if exists (select 1 from public.cash_days where business_day < v_day and closed_at is null) then',
+    'if prev.id is not null and exists (select 1 from public.cash_days where business_day < v_day and business_day >= prev.business_day and closed_at is null) then');
+  execute d;
+end $$;
+
 -- Counter entry point: sweep missed clock outs on every op (cheap: recent days only).
 do $$
 declare d text;
