@@ -5,7 +5,8 @@ import { useErrorText, useI18n } from "@/lib/i18n";
 import type { DictKey } from "@/lib/dict";
 import { errorCode, rpc, supabase } from "@/lib/supabase";
 import { round2 } from "@/lib/billing";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Segmented, Select, Sheet, cx, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Segmented, Select, Sheet, cx, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { refresh } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
 
@@ -31,6 +32,7 @@ export function IngredientsSection() {
   const [lines, setLines] = useState<Line[]>([]);
   const [adjusting, setAdjusting] = useState<Ingredient | null>(null);
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
 
   const load = useCallback(
     () =>
@@ -68,6 +70,7 @@ export function IngredientsSection() {
   if (ings === null) return null;
   const out = ings.filter((i) => i.qty <= 0).length;
   const low = ings.filter((i) => i.qty > 0 && i.qty <= i.low_at).length;
+  const shown = ings.filter((i) => matchesSearch(search, i.name));
 
   return (
     <div className="grid gap-4">
@@ -77,9 +80,11 @@ export function IngredientsSection() {
       <p className="text-sm text-muted">{t("rc.hint")}</p>
       {adding && isOwner ? <AddIngredient onDone={() => { setAdding(false); void load(); }} /> : null}
 
-      {!ings.length ? <Empty>{isOwner ? t("rc.emptyOwner") : t("rc.empty")}</Empty> : (
+      {ings.length > SEARCH_MIN ? <SearchInput id="ingredients-search" value={search} onChange={setSearch} /> : null}
+      {ings.length && !shown.length ? <Empty>{t("common.noMatch", { q: search.trim() })}</Empty> : null}
+      {!ings.length ? <Empty>{isOwner ? t("rc.emptyOwner") : t("rc.empty")}</Empty> : !shown.length ? null : (
         <Card className="divide-y-2 divide-line">
-          {ings.map((i) => {
+          {shown.map((i) => {
             const usedBy = lines.filter((l) => l.ingredient_id === i.id).length;
             return (
               <div key={i.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
@@ -219,14 +224,27 @@ function Recipes({ ings, lines, run }: { ings: Ingredient[]; lines: Line[]; run:
   const costOf = (l: Line) => (ings.find((i) => i.id === l.ingredient_id)?.cost ?? 0) * l.qty;
   const cost = round2(mine.reduce((a, l) => a + costOf(l), 0));
   const withRecipe = new Set(lines.map((l) => l.menu_item_id));
+  const [find, setFind] = useState("");
+  const options = items.filter((i) => i.id === itemId || matchesSearch(find, i.name_ar, i.name_en));
 
   return (
     <Card className="p-4 grid gap-3">
       <SectionTitle>{t("rc.recipes")}</SectionTitle>
       <p className="text-sm text-muted">{t("rc.recipesHint")}</p>
+      {items.length > SEARCH_MIN ? (
+        <SearchInput
+          id="rc-item-search"
+          value={find}
+          onChange={(v) => {
+            setFind(v);
+            const first = items.find((i) => matchesSearch(v, i.name_ar, i.name_en));
+            if (v.trim() && first) setItemId(first.id);
+          }}
+        />
+      ) : null}
       <Field label={t("rc.item")}>
         <Select id="rc-item" value={itemId} onChange={(e) => setItemId(e.target.value)}>
-          {items.map((i) => <option key={i.id} value={i.id}>{withRecipe.has(i.id) ? "● " : ""}{n(i)}</option>)}
+          {options.map((i) => <option key={i.id} value={i.id}>{withRecipe.has(i.id) ? "● " : ""}{n(i)}</option>)}
         </Select>
       </Field>
       {item ? (

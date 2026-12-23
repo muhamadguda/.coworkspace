@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, supabase } from "@/lib/supabase";
 import { round2 } from "@/lib/billing";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Segmented, Spinner, Toggle, useToast } from "@/components/ui";
+import { westernDigits } from "@/lib/phone";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Segmented, Spinner, Toggle, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { useOnline } from "../hooks";
 
 type Voucher = { id: string; code: string; kind: "amount" | "percent"; value: number; min_bill: number; max_uses: number | null; uses: number; expires_on: string | null; active: boolean; note: string };
@@ -12,6 +14,8 @@ type Voucher = { id: string; code: string; kind: "amount" | "percent"; value: nu
 const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
 
 /** Owner: voucher codes. Staff type one at checkout and it becomes the bill's discount. */
+const LIMIT = 200;
+
 export function VouchersAdmin() {
   const { t, money } = useI18n();
   const errText = useErrorText();
@@ -27,10 +31,12 @@ export function VouchersAdmin() {
   const [expires, setExpires] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<Voucher[] | null>(null);
 
   useEffect(() => {
     let off = false;
-    supabase().from("vouchers").select("*").order("created_at", { ascending: false }).limit(200)
+    supabase().from("vouchers").select("*").order("created_at", { ascending: false }).limit(LIMIT)
       .then(({ data, error }) => {
         if (off) return;
         if (error) toast(errText(errorCode(error)), "error");
@@ -38,6 +44,24 @@ export function VouchersAdmin() {
       });
     return () => { off = true; };
   }, [tick, errText, toast]);
+
+  // Only the newest LIMIT vouchers are loaded; past that, search asks the server.
+  const full = (rows?.length ?? 0) >= LIMIT;
+  const term = westernDigits(q).replace(/[^\p{L}\p{N} _-]/gu, "").trim();
+  useEffect(() => {
+    if (!full || !term) return;
+    let off = false;
+    const id = setTimeout(() => {
+      supabase().from("vouchers").select("*").or(`code.ilike.%${term}%,note.ilike.%${term}%`).order("created_at", { ascending: false }).limit(LIMIT)
+        .then(({ data, error }) => {
+          if (off || error) return;
+          setFound(((data as Voucher[]) ?? []).map((r) => ({ ...r, value: Number(r.value), min_bill: Number(r.min_bill) })));
+        });
+    }, 300);
+    return () => { off = true; clearTimeout(id); };
+  }, [full, term, tick]);
+  const base = full && term && found ? found : rows ?? [];
+  const shown = base.filter((v) => matchesSearch(q, v.code, v.note));
 
   async function run(q: PromiseLike<{ error: unknown }>) {
     setBusy(true);
@@ -103,9 +127,10 @@ export function VouchersAdmin() {
 
       <Card className="p-4 grid gap-3">
         <SectionTitle>{t("vc.list")}</SectionTitle>
-        {rows === null ? <Spinner /> : !rows.length ? <Empty>{t("vc.none")}</Empty> : (
+        {(rows?.length ?? 0) > SEARCH_MIN ? <SearchInput id="vc-search" value={q} onChange={setQ} /> : null}
+        {rows === null ? <Spinner /> : !rows.length ? <Empty>{t("vc.none")}</Empty> : !shown.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : (
           <div className="grid gap-2">
-            {rows.map((v) => {
+            {shown.map((v) => {
               const usedUp = v.max_uses != null && v.uses >= v.max_uses;
               const expired = !!v.expires_on && v.expires_on < new Date().toISOString().slice(0, 10);
               return (

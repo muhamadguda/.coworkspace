@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
-import { Button, Card, Empty, Field, Input, SectionTitle, Sheet, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, SearchInput, SectionTitle, Sheet, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
+import type { Bill } from "@/lib/types";
 import { refresh } from "../store";
 import { useIsOwner, useOnline } from "../hooks";
 import { customerById, openBills, placeById } from "../derive";
@@ -39,13 +41,23 @@ export function BillsView() {
       setBusy(false);
     }
   }
-  const closed = snap.bills.filter((b) => b.status === "closed").sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? "")).slice(0, 30);
+  const [q, setQ] = useState("");
+  const searching = !!q.trim();
+  const billHit = (b: Bill) => {
+    const c = customerById(snap, b.customer_id);
+    const p = placeById(snap, b.place_id);
+    return matchesSearch(q, c?.name, c?.phone, c?.code, p?.name_ar, p?.name_en, p ? null : `${t("common.counter")} counter`);
+  };
+  const allClosed = snap.bills.filter((b) => b.status === "closed");
+  const closed = allClosed.filter(billHit).sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? "")).slice(0, 30);
+  const openShown = open.filter(billHit);
 
   return (
     <div className="grid gap-6">
+      {open.length + allClosed.length > SEARCH_MIN ? <SearchInput id="bills-search" value={q} onChange={setQ} placeholder={t("cu.search")} /> : null}
       <section className="grid gap-3">
-        <SectionTitle>{t("bl.open")} <span className="num">({open.length})</span></SectionTitle>
-        {open.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{open.map((b) => <BillCard key={b.id} bill={b} />)}</div> : <Empty>{t("bl.none")}</Empty>}
+        <SectionTitle>{t("bl.open")} <span className="num">({searching ? `${openShown.length}/${open.length}` : open.length})</span></SectionTitle>
+        {openShown.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{openShown.map((b) => <BillCard key={b.id} bill={b} />)}</div> : <Empty>{searching ? t("common.noMatch", { q: q.trim() }) : t("bl.none")}</Empty>}
       </section>
       <section className="grid gap-3">
         <SectionTitle>{t("bl.recent")}</SectionTitle>
@@ -72,7 +84,7 @@ export function BillsView() {
             })}
           </Card>
         ) : (
-          <Empty>{t("common.none")}</Empty>
+          <Empty>{searching ? t("common.noMatch", { q: q.trim() }) : t("common.none")}</Empty>
         )}
       </section>
       <Sheet open={!!reopening} onClose={() => setReopening(null)} title={t("bl.reopen")} footer={<Button variant="danger" busy={busy} disabled={!reason.trim()} onClick={reopen}>{t("bl.reopen")}</Button>}>

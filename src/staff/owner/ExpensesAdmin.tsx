@@ -6,7 +6,8 @@ import type { DictKey } from "@/lib/dict";
 import { errorCode, supabase } from "@/lib/supabase";
 import { businessDay, round2 } from "@/lib/billing";
 import type { Expense, ExpenseCategory } from "@/lib/types";
-import { Button, Card, Empty, Field, Input, SectionTitle, Select, Spinner, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, SearchInput, SectionTitle, Select, Spinner, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { useOnline, useSnap } from "../hooks";
 
 export const EXPENSE_CATEGORIES: ExpenseCategory[] = ["rent", "salaries", "utilities", "internet", "supplies", "maintenance", "marketing", "other"];
@@ -36,6 +37,7 @@ export function ExpensesAdmin() {
   const [method, setMethod] = useState<Expense["method"]>("cash");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
 
   const [tick, setTick] = useState(0);
   const reload = () => setTick((x) => x + 1);
@@ -71,6 +73,7 @@ export function ExpensesAdmin() {
     reload();
   }
 
+  const shown = (rows ?? []).filter((r) => matchesSearch(q, r.note, r.category, t(catKey(r.category)), t(methodKey(r.method)), r.business_day, r.amount));
   const total = round2((rows ?? []).reduce((a, r) => a + r.amount, 0));
   const byCat = EXPENSE_CATEGORIES.map((c) => ({ c, sum: round2((rows ?? []).filter((r) => r.category === c).reduce((a, r) => a + r.amount, 0)) })).filter((x) => x.sum > 0);
 
@@ -107,10 +110,11 @@ export function ExpensesAdmin() {
             {byCat.map((x) => <span key={x.c} className="px-2 py-1 border-2 border-line rounded-[2px]">{t(catKey(x.c))} · <span className="num font-semibold">{money(x.sum)}</span></span>)}
           </div>
         ) : null}
-        {rows === null ? <Spinner /> : !rows.length ? <Empty>{t("ex.empty")}</Empty> : (
+        {(rows?.length ?? 0) > SEARCH_MIN ? <SearchInput id="ex-search" value={q} onChange={setQ} /> : null}
+        {rows === null ? <Spinner /> : !rows.length ? <Empty>{t("ex.empty")}</Empty> : !shown.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm"><tbody className="divide-y-2 divide-line">
-              {rows.map((r) => (
+              {shown.map((r) => (
                 <tr key={r.id}>
                   <td className="py-1.5 pe-3 num whitespace-nowrap">{r.business_day.slice(5)}</td>
                   <td className="py-1.5 pe-3">{t(catKey(r.category))}</td>

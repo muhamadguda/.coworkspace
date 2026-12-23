@@ -83,3 +83,21 @@ test("events page: sign up, seats go down, offers opt-in is saved", async ({ pag
   expect(sql(`select seats from event_signups s join customers c on c.id = s.customer_id where c.phone = '${phone}'`)).toBe("2");
   sql(`delete from event_signups where event_id = '${id}'; delete from events where id = '${id}'`);
 });
+
+test("menu search finds items in Arabic or English and says when nothing matches", async ({ page }) => {
+  const token = sql(`select qr_token from places where name_en = 'Table 1'`);
+  await english(page);
+  await page.goto(`/menu?t=${token}`);
+  const search = page.locator("#menu-search");
+  await expect(search).toBeVisible();
+  await search.fill("قهوه");
+  await expect(page.getByRole("button", { name: "Add Turkish coffee" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Latte" })).toHaveCount(0);
+  await search.fill("ICED");
+  await expect(page.getByRole("button", { name: "Add Iced latte" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Tea" })).toHaveCount(0);
+  await search.fill("zzzz");
+  await expect(page.getByText("No results for “zzzz”")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByRole("button", { name: "Add Latte" })).toBeVisible();
+});
