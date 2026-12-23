@@ -22,12 +22,16 @@ export async function signIn(page: Page) {
   await page.fill("#login-phone", OWNER.phone);
   await page.fill("#login-password", OWNER.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  const float = page.locator("#opening-float");
-  const shift = page.getByRole("button", { name: "Start shift" });
-  await expect(float.or(shift)).toBeVisible({ timeout: 30_000 });
-  if (await float.isVisible()) {
-    await float.fill("500");
-    await page.getByRole("button", { name: "Start day" }).click();
+  // First sign-in opens a shift till with a cash count; later ones find it open (or a handoff to confirm).
+  const cash = page.locator("#till-open-cash");
+  const receive = page.locator("#till-receive-cash");
+  const shift = page.getByRole("button", { name: "Start shift", exact: true });
+  await expect(cash.or(receive).or(shift)).toBeVisible({ timeout: 30_000 });
+  if (await cash.isVisible()) {
+    await cash.fill("500");
+    await page.getByRole("button", { name: "Open till and start shift" }).click();
+  } else if (await receive.isVisible()) {
+    await page.getByRole("button", { name: "Confirm handoff", exact: true }).click();
   } else {
     await shift.click();
   }
