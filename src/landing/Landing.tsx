@@ -255,7 +255,7 @@ function Floor({ catalog }: { catalog: Catalog | null }) {
           <div className="grid gap-5 p-4 sm:p-5 rounded-[4px] border-2" style={{ borderColor: `${SAGE}1f`, background: "#0f2a29", backgroundImage: `radial-gradient(${SAGE}14 1.2px, transparent 1.4px)`, backgroundSize: "18px 18px" }}>
             {rooms.length || !catalog ? (
               <div className="grid gap-2">
-                {zone(t("common.rooms"))}
+                {zone(t("l.zoneRooms"))}
                 <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
                   {(rooms.length ? rooms : [null, null]).map((r, i) =>
                     r ? (

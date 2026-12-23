@@ -23,8 +23,9 @@ import { SettingsAdmin } from "./owner/SettingsAdmin";
 import { TeamAdmin } from "./owner/TeamAdmin";
 import { Reports } from "./owner/Reports";
 import { Guide } from "./Guide";
+import { QrCodesView } from "./views/QrCodes";
 
-type Tab = "board" | "orders" | "bills" | "bookings" | "customers" | "day" | "menu" | "events" | "settings" | "team" | "reports" | "guide";
+type Tab = "board" | "orders" | "bills" | "bookings" | "customers" | "day" | "menu" | "events" | "settings" | "team" | "reports" | "qr" | "guide";
 const OWNER_TABS: Tab[] = ["menu", "events", "settings", "team", "reports"];
 
 export function Shell() {
@@ -88,7 +89,7 @@ export function Shell() {
           { id: "team", label: t("s.nav.team") },
           { id: "reports", label: t("s.nav.reports") },
         ] as { id: Tab; label: string }[])
-      : []),
+      : ([{ id: "qr", label: t("s.nav.qr") }] as { id: Tab; label: string }[])),
     { id: "guide", label: t("s.nav.guide") },
   ];
   const active = !isOwner && OWNER_TABS.includes(tab) ? "board" : tab;
@@ -142,6 +143,7 @@ export function Shell() {
         {active === "settings" && <SettingsAdmin />}
         {active === "team" && <TeamAdmin />}
         {active === "reports" && <Reports />}
+        {active === "qr" && <QrCodesView />}
         {active === "guide" && <Guide />}
       </main>
     </div>
@@ -353,6 +355,7 @@ function TabIcon({ id }: { id: Tab }) {
     settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.5-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4L10.6 6a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7.5 7.5 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.5z",
     team: "M4 5h16v14H4zM9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5.5 17a3.5 3.5 0 0 1 7 0M14 9h4M14 13h3",
     reports: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+    qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2zM7 7h.01M17 7h.01M7 17h.01",
     guide: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01",
   };
   return (
