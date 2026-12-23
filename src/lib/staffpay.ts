@@ -2,7 +2,7 @@
 
 export type ShiftStatus = "planned" | "present" | "late" | "absent" | "excused";
 export type MoneyKind = "advance" | "loan" | "repayment" | "deduction" | "bonus";
-export type Shift = { id: string; user_id: string; day: string; starts: string; ends: string; status: ShiftStatus; clock_in: string | null; clock_out: string | null; note: string | null };
+export type Shift = { id: string; user_id: string; day: string; starts: string; ends: string; status: ShiftStatus; clock_in: string | null; clock_out: string | null; note: string | null; auto_out?: boolean };
 export type MoneyEntry = { id: string; user_id: string; kind: MoneyKind; amount: number; month: string; note: string | null; created_at: string };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -67,3 +67,38 @@ export function loanBalance(entries: Pick<MoneyEntry, "kind" | "amount">[]): num
 
 /** One day's pay, for docking an absence: salary / 30. */
 export const dayRate = (salary: number) => r2(salary / 30);
+
+/**
+ * Stretches of a day that no shift covers, as [from, to] minutes from that day's midnight. The day to cover runs
+ * from opening to closing time (both unset: the whole day; a close at or before the open ends the next day).
+ * Overnight shifts from the day before count for the early hours. Absent and excused shifts cover nothing.
+ */
+export function uncovered(day: string, shifts: Pick<Shift, "day" | "starts" | "ends" | "status">[], openTime?: string | null, closeTime?: string | null): [number, number][] {
+  const o = openTime ? mins(openTime) : 0;
+  const c0 = closeTime ? mins(closeTime) : 1440;
+  const c = openTime || closeTime ? (c0 <= o ? c0 + 1440 : c0) : 1440;
+  const prev = addDays(day, -1);
+  const next = addDays(day, 1);
+  const spans = shifts
+    .filter((s) => s.status !== "absent" && s.status !== "excused" && (s.day === day || s.day === prev || s.day === next))
+    .map((s) => {
+      const off = s.day === day ? 0 : s.day === prev ? -1440 : 1440;
+      const a = mins(s.starts) + off;
+      return [a, a + spanMinutes(s.starts, s.ends)] as [number, number];
+    })
+    .sort((x, y) => x[0] - y[0]);
+  const gaps: [number, number][] = [];
+  let at = o;
+  for (const [a, b] of spans) {
+    if (b <= at) continue;
+    if (a >= c) break;
+    if (a > at) gaps.push([at, Math.min(a, c)]);
+    at = Math.max(at, b);
+    if (at >= c) break;
+  }
+  if (at < c) gaps.push([at, c]);
+  return gaps;
+}
+
+/** "HH:MM" for minutes from midnight (wraps past 24 h). */
+export const hhmm = (m: number) => `${String(Math.floor((((m % 1440) + 1440) % 1440) / 60)).padStart(2, "0")}:${String((((m % 1440) + 1440) % 1440) % 60).padStart(2, "0")}`;

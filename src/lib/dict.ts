@@ -1357,6 +1357,19 @@ export const dict = {
   "err.not_your_till": ["الدرج ده مش معاك.", "That till isn't yours."],
   "err.bad_amount": ["المبلغ مش مظبوط.", "That amount doesn't look right."],
   "err.bad_handoff": ["اختار حد تاني يستلم.", "Pick someone else to hand to."],
+  "sp.autoOut": ["خروج تلقائي", "Auto clocked out"],
+  "sp.uncovered": ["وقت من غير حد", "Not covered"],
+  "sp.log": ["سجل التعديلات", "Change log"],
+  "sp.logEmpty": ["مفيش تعديلات الأسبوع ده.", "No changes this week."],
+  "sp.log.shift_insert": ["ضاف وردية لـ", "added a shift for"],
+  "sp.log.shift_update": ["عدّل وردية", "changed the shift of"],
+  "sp.log.shift_delete": ["مسح وردية", "deleted the shift of"],
+  "sp.log.shift_auto_out": ["سجّل خروج", "clocked out"],
+  "err.shift_overlap": ["الوردية دي بتتداخل مع وردية تانية. الورديات مينفعش تتداخل.", "This shift overlaps another one. Shifts can't overlap."],
+  "sh.mine": ["ورديتك: {from} – {to}", "Your shift: {from} – {to}"],
+  "sh.endSoon": ["ورديتك بتخلص {time}. اقفل الدرج وسلّم وسجّل خروج.", "Your shift ends at {time}. Close the till, hand off and clock out."],
+  "sh.ended": ["ورديتك خلصت {time}. اقفل الدرج وسلّم وسجّل خروج.", "Your shift ended at {time}. Close the till, hand off and clock out."],
+  "sh.goHandoff": ["سلّم الدرج", "Hand off"],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type DictKey = keyof typeof dict;
