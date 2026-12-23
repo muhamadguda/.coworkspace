@@ -45,7 +45,8 @@ export type Op = {
   by?: string; // user id that queued it
 };
 
-export type ItemInput = { id?: string; menu_item_id: string; qty: number; options: { group_id: string; choice_id: string }[]; note?: string };
+/** unit_price only shows on this device until the server answers; the server always sets the price itself. */
+export type ItemInput = { id?: string; menu_item_id: string; qty: number; options: { group_id: string; choice_id: string }[]; note?: string; unit_price?: number };
 
 type P = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -69,7 +70,7 @@ export function buildOrderItems(s: Snapshot, orderId: string, items: ItemInput[]
       const c = g?.choices.find((x) => x.id === o.choice_id);
       return g && c ? [{ group_id: g.id, choice_id: c.id, group_ar: g.name_ar, group_en: g.name_en, choice_ar: c.name_ar, choice_en: c.name_en }] : [];
     });
-    return [{ id: it.id ?? `${orderId}:${idx}`, order_id: orderId, menu_item_id: m.id, name_ar: m.name_ar, name_en: m.name_en, unit_price: m.price, qty: it.qty, options, note: it.note ?? "" }];
+    return [{ id: it.id ?? `${orderId}:${idx}`, order_id: orderId, menu_item_id: m.id, name_ar: m.name_ar, name_en: m.name_en, unit_price: typeof it.unit_price === "number" ? it.unit_price : m.price, qty: it.qty, options, note: it.note ?? "" }];
   });
 }
 

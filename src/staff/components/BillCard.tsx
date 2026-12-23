@@ -35,7 +35,7 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   const title = cust?.name || cust?.phone || "—";
 
   return (
-    <Card className="p-3 grid gap-3">
+    <Card className="p-3 grid gap-3" data-bill={bill.id}>
       <div className="flex items-start justify-between gap-2">
         <div className="grid min-w-0">
           <span className="font-semibold truncate">
@@ -123,7 +123,7 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
         </div>
       ) : null}
 
-      {pad ? <OrderPad billId={bill.id} title={title} open={pad} onClose={() => setPad(false)} /> : null}
+      {pad ? <OrderPad billId={bill.id} customerId={bill.customer_id} placeId={bill.place_id} title={title} open={pad} onClose={() => setPad(false)} /> : null}
       {checkout ? <CheckoutSheet bill={bill} onClose={() => setCheckout(false)} /> : null}
       {editing ? (
         <Sheet
