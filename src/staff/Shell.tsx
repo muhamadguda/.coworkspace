@@ -11,7 +11,7 @@ import { AlertBar, useAlerts } from "./alerts";
 import { audioReady, keepAwake, unlockAudio } from "./alarm";
 import { carriedFloat, currentBusinessDay } from "./derive";
 import { canReceive, nameOf, openTill, tillsOf, waitingTill } from "@/lib/till";
-import { MyShiftLine, OpenTillForm, ReceiveTillForm, ShiftEndBanner, TillBanner } from "./components/TillSheets";
+import { LockBanner, MyShiftLine, OpenTillForm, ReceiveTillForm, ShiftEndBanner, TillBanner } from "./components/TillSheets";
 import { clearLocal, dismissFailed, dispatch, getState, stopStore, useStaff } from "./store";
 import { useIsOwner, useNow, useSnap } from "./hooks";
 import { Board, type StartPreset } from "./views/Board";
@@ -158,6 +158,7 @@ export function Shell() {
       <main className="flex-1 grid gap-4 py-4 content-start" style={{ paddingInline: "max(16px, env(safe-area-inset-left, 0px))", paddingBottom: "max(24px, env(safe-area-inset-bottom, 0px))" }}>
         <FailedOps />
         <TillBanner />
+        <LockBanner />
         <ShiftEndBanner />
         <AlertBar alerts={alerts} muted={muted} onMute={mute} onUnmute={unmute} />
         {active === "board" && <Board key={boardKey} focus={focus} preset={preset} onPresetHandled={() => setPreset(null)} />}
@@ -219,6 +220,15 @@ function ShiftGate({ onStarted }: { onStarted: () => void }) {
           <>
             <p className="font-semibold">{t("tl.waiting", { from: nameOf(snap, waiting.opened_by), to: waiting.handed_to ? nameOf(snap, waiting.handed_to) : t("tl.owner") })}</p>
             <Button size="lg" onClick={start}>{t("tl.continue")}</Button>
+          </>
+        ) : open && !isOwner && open.opened_by !== snap.me.user_id ? (
+          // Someone else's shift: only they (or the owner) change things. Take over through their handoff.
+          <>
+            <div className="grid gap-1">
+              <h1 className="font-display text-2xl font-bold">{t("tl.lockedBanner", { name: nameOf(snap, open.opened_by) })}</h1>
+              <p className="text-sm text-muted">{t("tl.lockedHint", { name: nameOf(snap, open.opened_by) })}</p>
+            </div>
+            <Button size="lg" onClick={start}>{t("tl.lookOnly")}</Button>
           </>
         ) : open ? (
           <>

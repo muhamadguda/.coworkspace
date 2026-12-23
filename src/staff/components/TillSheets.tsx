@@ -7,7 +7,7 @@ import type { MenuItem, Till, TillCounts } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, SectionTitle, Select, Sheet, Textarea, cx, useToast } from "@/components/ui";
 import { dispatch, uuid, serverNow } from "../store";
 import { useIsOwner, useNow, useSnap } from "../hooks";
-import { canReceive, cleanCounts, countDiffs, countItems, nameOf, openTill, tillStats, waitingTill } from "@/lib/till";
+import { canReceive, cleanCounts, countDiffs, countItems, nameOf, openTill, shiftLockOwner, tillStats, waitingTill } from "@/lib/till";
 
 const toStrings = (c: TillCounts | null | undefined) => Object.fromEntries(Object.entries(c ?? {}).map(([k, v]) => [k, String(v)]));
 
@@ -129,6 +129,22 @@ export function TillBanner() {
       <Sheet open={open} onClose={() => setOpen(false)} title={t("tl.receive")}>
         {open ? <ReceiveTillForm till={w} onDone={() => setOpen(false)} /> : null}
       </Sheet>
+    </div>
+  );
+}
+
+/** Someone else's shift is open (or I already handed mine over): this counter only looks. */
+export function LockBanner() {
+  const { t } = useI18n();
+  const snap = useSnap();
+  const now = useNow(15000);
+  const who = shiftLockOwner(snap, now);
+  if (!who) return null;
+  const mine = who === snap.me.user_id;
+  return (
+    <div data-shift-lock className="grid gap-0.5 border-2 border-warn bg-warn-bg rounded-[2px] px-3 py-2">
+      <span className="font-semibold">{mine ? t("tl.lockedMine") : t("tl.lockedBanner", { name: nameOf(snap, who) })}</span>
+      <span className="text-sm">{mine ? t("tl.lockedMineHint") : t("tl.lockedHint", { name: nameOf(snap, who) })}</span>
     </div>
   );
 }

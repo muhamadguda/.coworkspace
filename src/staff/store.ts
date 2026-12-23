@@ -12,6 +12,7 @@ import type { Snapshot } from "@/lib/types";
 import { applyOp, type Op, type OpType } from "./reducer";
 import { reportError } from "@/lib/report";
 import { prefetchBillMenus, refreshMenuBook } from "./padMenuCache";
+import { SHIFT_FREE_OPS, shiftLockOwner } from "@/lib/till";
 
 type QueuedOp = Op & { state: "pending" | "sent"; sentAt?: number };
 export type FailedOp = { op: Op; code: string; at: number };
@@ -271,9 +272,9 @@ export function dismissFailed(i: number) {
   set({ failed: state.failed.filter((_, idx) => idx !== i) });
 }
 
-// Entry point is staff_op10 (shift tills, then staff_op9's security checks). Until its migration is applied,
-// fall back to staff_op9, then staff_op8. Once staff_op9 is in, staff_op8 is locked (42501), so a page that
-// fell back that far switches forward again.
+// Entry point is staff_op10 (shift lock, shift tills, then staff_op9's security checks). Until its migration is
+// applied, fall back to staff_op9, then staff_op8. The older ones are closed once a newer one is in (42501), so a
+// page that fell back switches forward again.
 let opFn = "staff_op10";
 async function sendOp(op: unknown) {
   try {
@@ -288,8 +289,9 @@ async function sendOp(op: unknown) {
       opFn = "staff_op8";
       return rpc(opFn, { op });
     }
-    if (opFn === "staff_op8" && code === "42501") {
-      opFn = "staff_op9";
+    // An older entry point that's been closed (staff_op9 since the shift lock): go back to the newest.
+    if ((opFn === "staff_op8" || opFn === "staff_op9") && code === "42501") {
+      opFn = "staff_op10";
       return rpc(opFn, { op });
     }
     throw e;
@@ -303,9 +305,20 @@ export const serverNow = () => new Date(Date.now() + clockOffset);
 
 export const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16)));
 
+/** Someone else's shift is open: only they (or an owner) change things. Mirrors the server's lock. */
+export function lockedOut(type: OpType, at: Date = serverNow()) {
+  return !!state.view && !SHIFT_FREE_OPS.includes(type) && !!shiftLockOwner(state.view, at);
+}
+
 /** Queue an op (works offline). Returns the op id. */
 export function dispatch(type: OpType, payload: Record<string, unknown>): string {
   const op: QueuedOp = { id: uuid(), type, at: serverNow().toISOString(), payload, state: "pending", by: state.base?.me.user_id };
+  if (lockedOut(type)) {
+    // Not queued: it would only be refused. Shown like any refused change, with the reason.
+    const { state: _s, ...plain } = op;
+    set({ failed: [...state.failed, { op: plain, code: "shift_locked", at: Date.now() }] });
+    return op.id;
+  }
   set({ queue: [...state.queue, op] });
   void flush();
   return op.id;
@@ -313,6 +326,7 @@ export function dispatch(type: OpType, payload: Record<string, unknown>): string
 
 /** Send an op that must reach the server now (owner override). Throws on failure. */
 export async function dispatchOnline(type: OpType, payload: Record<string, unknown>, override?: { phone: string; password: string }) {
+  if (lockedOut(type)) throw new Error("shift_locked");
   if (state.queue.some((q) => q.state === "pending")) await flush();
   const op = { id: uuid(), type, at: serverNow().toISOString(), payload, override, by: state.base?.me.user_id };
   await sendOp(op);

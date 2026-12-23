@@ -170,6 +170,11 @@ export type Bill = {
   /** VIP lines of the discount, when VIP was the discount that applied. */
   vip_time_off?: number;
   vip_fnb_off?: number;
+  /** Who did each step (staff user ids; null on older bills). */
+  opened_by?: string | null;
+  closed_by?: string | null;
+  discount_by?: string | null;
+  reopened_by?: string | null;
 };
 
 export type OrderStatus = "new" | "accepted" | "served" | "rejected" | "cancelled";
@@ -187,6 +192,11 @@ export type Order = {
   served_at: string | null;
   cancel_reason: string | null;
   cancelled_at?: string | null;
+  /** Who did each step (staff user ids; null for customers and on older orders). */
+  created_by?: string | null;
+  accepted_by?: string | null;
+  served_by?: string | null;
+  cancelled_by?: string | null;
 };
 
 export type ChosenOption = { group_id: string; choice_id: string; group_ar: string; group_en: string; choice_ar: string; choice_en: string };
@@ -203,6 +213,7 @@ export type OrderItem = {
   note: string;
   voided_at?: string | null;
   void_reason?: string | null;
+  voided_by?: string | null;
 };
 
 export type ModePrice = { place_id: string; mode_id: string; hourly_rate: number };
@@ -216,6 +227,7 @@ export type Payment = {
   paid_at: string;
   business_day: string;
   voided_at?: string | null;
+  created_by?: string | null;
 };
 
 export type BookingStatus = "pending" | "confirmed" | "rejected" | "cancelled" | "started" | "no_show";
@@ -234,6 +246,8 @@ export type Booking = {
   session_id: string | null;
   created_at: string;
   open_ended?: boolean;
+  created_by?: string | null;
+  decided_by?: string | null;
 };
 
 export type CashDay = {
@@ -316,6 +330,8 @@ export type Snapshot = {
   tills?: Till[];
   till_totals?: TillTotals | null;
   team?: TeamMember[];
+  /** Every staff member's name by user id, former staff too, for "done by" stamps. */
+  names?: Record<string, string>;
   my_shift?: MyShift | null;
   next_shift?: { user_id: string; start_at: string } | null;
 };

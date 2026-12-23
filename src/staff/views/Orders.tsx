@@ -10,7 +10,7 @@ import { customerById, isLowStock, itemsOf, openBillOfCustomer, orderTotal, plac
 import { StockSheet } from "../components/StockSheet";
 import { Cancellations } from "../components/Cancellations";
 import { dispatch, uuid } from "../store";
-import { useNow, useSnap } from "../hooks";
+import { useNow, useSnap, useWho } from "../hooks";
 import { isTakeaway } from "@/lib/takeaway";
 
 export function OrdersView() {
@@ -109,6 +109,7 @@ function OrderCard({ order }: { order: Order }) {
   const elsewhere = openBill && openBill.place_id !== order.place_id;
   const isNew = order.status === "new";
   const isNewCustomer = cust?.created_at && Date.parse(cust.created_at) > Date.parse(order.created_at) - 120_000;
+  const who = useWho();
 
   return (
     <Card className={cx("p-3 grid gap-2", isNew && "border-busy")}>
@@ -138,6 +139,11 @@ function OrderCard({ order }: { order: Order }) {
         ))}
       </ul>
       {order.note ? <p className="text-sm font-semibold text-warn border-s-4 border-warn ps-2">{order.note}</p> : null}
+      {!isNew ? (
+        <p className="text-xs text-muted" data-stamps>
+          {order.source === "staff" ? t("who.took", { name: who(order.created_by ?? order.accepted_by) }) : t("who.accepted", { name: who(order.accepted_by) })}
+        </p>
+      ) : null}
       <div className="flex items-center justify-between gap-2 border-t-2 border-line pt-2">
         <span className="num font-bold">{money(orderTotal(snap, order.id))}</span>
         <div className="flex gap-1.5">

@@ -7,7 +7,7 @@ import { Button, Card, Empty, Field, Input, SearchInput, SectionTitle, Sheet, Vi
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import type { Bill } from "@/lib/types";
 import { refresh } from "../store";
-import { useIsOwner, useOnline } from "../hooks";
+import { useIsOwner, useOnline, useWho } from "../hooks";
 import { customerById, openBills, placeById } from "../derive";
 import { useSnap } from "../hooks";
 import { BillCard } from "../components/BillCard";
@@ -24,6 +24,7 @@ export function BillsView() {
   });
   const isOwner = useIsOwner();
   const online = useOnline();
+  const who = useWho();
   const toast = useToast();
   const errText = useErrorText();
   const [reopening, setReopening] = useState<string | null>(null);
@@ -78,6 +79,7 @@ export function BillsView() {
                   <div className="grid min-w-0">
                     <span className="font-semibold truncate">{whoLabel(c, t("bl.takeaway"))} <VipCrown c={c} /> · {p ? n(p) : t("common.counter")}</span>
                     <span className="text-xs text-muted">{b.closed_at ? time(b.closed_at) : ""}{b.pay_later > 0 ? ` · ${t("co.payLater")} ${money(b.pay_later)}` : ""}{b.discount_amount > 0 ? ` · ${b.discount_kind === "vip" ? t("vip.discount") : t("co.discount")} ${money(b.discount_amount)}` : ""}</span>
+                    <span className="text-xs text-muted" data-stamps>{t("who.closed", { name: who(b.closed_by) })}{b.discount_amount > 0 ? ` · ${t("who.discount", { name: who(b.discount_by) })}` : ""}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="num font-bold">{money(b.total)}</span>
