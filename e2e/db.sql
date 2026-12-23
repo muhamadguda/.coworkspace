@@ -1882,4 +1882,32 @@ begin
   raise notice 'attendance tests: all passed';
 end $att$;
 
+
+-- Day report: every bill and session of a business day, owner only.
+do $dayrep$
+declare owner uuid; staffer uuid; r jsonb; d date; ok boolean;
+begin
+  perform set_config('role', 'postgres', true);
+  select user_id into owner from staff_profiles where role = 'owner' and active limit 1;
+  select user_id into staffer from staff_profiles where role = 'staff' and active limit 1;
+  select business_day into d from bills where status = 'closed' order by closed_at desc limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  r := owner_day_detail(d);
+  perform set_config('role', 'postgres', true);
+  assert jsonb_array_length(r->'bills') = (select count(*) from bills where status = 'closed' and business_day = d)
+    + (select count(*) from bills where status = 'open' and business_day(opened_at) = d), 'every bill of the day is listed';
+  assert (select bool_and(x ? 'payments' and x ? 'items' and x ? 'closed_by') from jsonb_array_elements(r->'bills') x), 'each bill has its payments, items and who closed it';
+  assert jsonb_array_length(r->'sessions') = (select count(*) from room_sessions where business_day(started_at) = d), 'every session of the day is listed';
+  perform set_config('request.jwt.claims', json_build_object('sub', staffer, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  begin
+    perform owner_day_detail(d);
+    ok := false;
+  exception when others then ok := sqlerrm = 'not_owner'; end;
+  assert ok, 'staff can''t read the day report';
+  perform set_config('role', 'postgres', true);
+  raise notice 'day report tests: all passed';
+end $dayrep$;
+
 rollback;
