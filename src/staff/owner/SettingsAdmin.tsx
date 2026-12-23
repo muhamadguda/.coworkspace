@@ -74,7 +74,8 @@ function GeneralSettings() {
       venue_name: v.venue_name.trim() || "dots", venue_address: v.venue_address.trim(), venue_whatsapp: v.venue_whatsapp.trim(),
       receipt_footer_ar: v.receipt_footer_ar.trim(), receipt_footer_en: v.receipt_footer_en.trim(),
       min_session_minutes: Number(v.min_session_minutes) || 0, billing_step_minutes: Math.max(1, Number(v.billing_step_minutes) || 1),
-      grace_minutes: Number(v.grace_minutes) || 0, day_rollover_hour: Number(v.day_rollover_hour) || 0, booking_warning_minutes: Number(v.booking_warning_minutes) || 0,
+      grace_minutes: Number(v.grace_minutes) || 0,
+      open_time: v.open_time || null, close_time: v.close_time || null, day_rollover_hour: Number(v.day_rollover_hour) || 0, booking_warning_minutes: Number(v.booking_warning_minutes) || 0,
       staff_discount_max_percent: Number(v.staff_discount_max_percent) || 0, staff_discount_max_amount: Number(v.staff_discount_max_amount) || 0,
       vip_time_pct: Math.min(100, Math.max(0, Number(v.vip_time_pct) || 0)), vip_fnb_pct: Math.min(100, Math.max(0, Number(v.vip_fnb_pct) || 0)),
       google_review_url: (v.google_review_url ?? "").trim(),
@@ -107,6 +108,8 @@ function GeneralSettings() {
         <Field label={t("st.venueName")}><Input id="st-name" {...txt("venue_name")} /></Field>
         <Field label={t("st.whatsapp")}><Input id="st-wa" type="tel" {...txt("venue_whatsapp")} /></Field>
         <Field label={t("st.address")} className="sm:col-span-2"><Input id="st-address" {...txt("venue_address")} /></Field>
+        <Field label={t("st.openTime")} hint={t("st.hoursHint")}><Input id="st-open" type="time" value={v.open_time ?? ""} onChange={(e) => setV({ ...v, open_time: e.target.value || null })} /></Field>
+        <Field label={t("st.closeTime")}><Input id="st-close" type="time" value={v.close_time ?? ""} onChange={(e) => setV({ ...v, close_time: e.target.value || null })} /></Field>
         <Field label={t("st.footerAr")}><Input id="st-far" dir="rtl" {...txt("receipt_footer_ar")} /></Field>
         <Field label={t("st.footerEn")}><Input id="st-fen" dir="ltr" {...txt("receipt_footer_en")} /></Field>
       </fieldset>

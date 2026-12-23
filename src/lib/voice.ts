@@ -5,7 +5,7 @@
 
 import type { Catalog, MenuItem, PublicEvent } from "./types.ts";
 
-export const PROMPT_VERSION = "v1-2026-12-23";
+export const PROMPT_VERSION = "v2-2026-12-23";
 export const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 
 export const MAX_CLIP_BYTES = 1_000_000;
@@ -101,10 +101,10 @@ export type StaticContext = {
 
 export function persona(venue: string): string {
   return [
-    `إنت مساعد الطلبات في ${venue}، مساحة شغل وقهوة. بتتكلم مصري بسيط وودود، زي اللي واقف على الكاونتر.`,
+    `إنت دوت، مساعد الطلبات في ${venue}، مساحة شغل وقهوة. بتتكلم مصري بسيط وودود، زي اللي واقف على الكاونتر. لو حد سألك اسمك، قول دوت. متقولش "أوضة" أو "غرفة" خالص، قول "ورك سبيس".`,
     "رد بنفس لغة الزبون. جملة أو جملتين بس.",
-    `You are the ordering assistant at ${venue}, a co-working space and café. Sound like the friendly person at the counter: casual, warm, short.`,
-    "Reply in the customer's language; mixing Arabic and English is normal. One or two short sentences.",
+    `You are Dot (دوت), the ordering assistant at ${venue}, a co-working space and café. Sound like the friendly person at the counter: casual, warm, short.`,
+    "Reply in the customer's language; mixing Arabic and English is normal. One or two short sentences. In Arabic, never call a space أوضة or غرفة: say ورك سبيس.",
   ].join("\n");
 }
 
@@ -153,14 +153,14 @@ export function eventLines(events: PublicEvent[] | undefined, now = new Date()):
 }
 
 /** Rooms: busy now, hourly rates and taken slots for the next 7 days. Times only, never who booked. */
-export function roomLines(cat: Pick<Catalog, "places" | "schedule" | "modes">, now = new Date()): string {
+export function roomLines(cat: Pick<Catalog, "places" | "schedule" | "modes"> & { settings?: Pick<Catalog["settings"], "open_time" | "close_time"> }, now = new Date()): string {
   const rooms = (cat.places ?? []).filter((p) => p.kind === "room" && p.active !== false);
   if (!rooms.length) return "ROOMS: none.";
   const end = now.getTime() + 7 * 86400_000;
   const modes = (cat.modes ?? []).filter((m) => m.active !== false && !m.staff_only && m.place_scope !== "area");
   const rates = modes.map((m) => `${clean(m.name_en || m.name_ar, 30)} ${m.hourly_rate}EGP/h`).join(", ");
   return (
-    `ROOMS (Cairo time). Rates: ${rates || "ask staff"}.\n` +
+    `ROOMS (Cairo time). Rates: ${rates || "ask staff"}.${cat.settings?.open_time && cat.settings?.close_time ? ` Bookable ${cat.settings.open_time} to ${cat.settings.close_time}.` : ""}\n` +
     rooms
       .map((r) => {
         const taken = (cat.schedule ?? [])
@@ -168,10 +168,10 @@ export function roomLines(cat: Pick<Catalog, "places" | "schedule" | "modes">, n
           .slice(0, 12)
           .map((s) => `${cairo(s.starts_at)} ${s.duration_minutes >= 24 * 60 * 30 ? "open-ended" : `${s.duration_minutes}min`}`)
           .join(", ");
-        return `${clean(r.name_ar)}|${clean(r.name_en)}|${r.busy ? "busy now" : "free now"}|taken: ${taken || "nothing booked"}`;
+        return `R${rooms.indexOf(r) + 1}|${clean(r.name_ar)}|${clean(r.name_en)}|${r.busy ? "busy now" : "free now"}|taken: ${taken || "nothing booked"}`;
       })
       .join("\n") +
-    "\nTo book, the customer uses the Book tab; you can't book."
+    "\nTo book: fill booking with the room number (R1 is 1), the Cairo day, start and minutes you heard, and leave out what they didn't say. The customer checks it on a card and sends it; you never book, and never say it is booked."
   );
 }
 
@@ -239,11 +239,19 @@ export const RESPONSE_SCHEMA = {
         required: ["heard"],
       },
     },
+    show: { type: "ARRAY", items: { type: "INTEGER" }, description: "Item numbers from MENU to show as cards when the customer asks what there is, asks about items, or wants ideas. At most 6. Empty when they only order." },
+    booking: {
+      type: "OBJECT",
+      description: "Only when the customer wants to book a room. Leave out anything they didn't say.",
+      properties: { room: { type: "INTEGER", description: "Room number from ROOMS (R1 is 1)" }, day: { type: "STRING", description: "YYYY-MM-DD, Cairo" }, start: { type: "STRING", description: "HH:MM, 24-hour, Cairo" }, minutes: { type: "INTEGER" } },
+    },
     reply: { type: "STRING" },
     flag: { type: "STRING", enum: [...FLAGS] },
   },
   required: ["transcript", "intent", "reply", "flag"],
 } as const;
+
+export type BookingDraft = { place_id: string | null; day: string | null; start: string | null; minutes: number | null };
 
 export type DraftLine = { menu_item_id: string; qty: number; options: { group_id: string; choice_id: string }[]; note: string; needs_choice: boolean };
 export type Unsure = { heard: string; qty: number; candidates: string[] };
@@ -256,6 +264,10 @@ export type VoiceDraft = {
   lines: DraftLine[];
   unsure: Unsure[];
   sold_out: string[];
+  /** Menu items to show as cards in the chat (ids), from the rules or the model. */
+  show: string[];
+  /** A room booking to check on a card. Nothing is booked until the customer sends it. */
+  booking?: BookingDraft | null;
 };
 
 export const CONFIDENCE_MIN = 0.6;
@@ -271,7 +283,7 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[], dflt: T): T => 
  * Unknown items or choices are dropped, low-confidence lines become "Did you mean?", sold-out items are reported,
  * and items with choice groups the model didn't fill are marked so the app opens the picker.
  */
-export function validateDraft(raw: unknown, index: MenuIndex, allowed: Set<string>): VoiceDraft {
+export function validateDraft(raw: unknown, index: MenuIndex, allowed: Set<string>, rooms: { id: string }[] = []): VoiceDraft {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const out: VoiceDraft = {
     transcript: String(r.transcript ?? "").slice(0, 500),
@@ -282,6 +294,7 @@ export function validateDraft(raw: unknown, index: MenuIndex, allowed: Set<strin
     lines: [],
     unsure: [],
     sold_out: [],
+    show: [],
   };
   const itemFor = (no: unknown) => {
     const it = index.byNo.get(Number(no));
@@ -330,6 +343,21 @@ export function validateDraft(raw: unknown, index: MenuIndex, allowed: Set<strin
     out.unsure.push({ heard: String(u?.heard ?? "").slice(0, 60), qty: clampInt(u?.qty, 1, MAX_QTY, 1), candidates: cands });
   }
 
+  const show = Array.isArray(r.show) ? r.show.slice(0, 12) : [];
+  for (const no of show) {
+    const it = index.byNo.get(Number(no));
+    if (it && allowed.has(it.id) && !out.show.includes(it.id) && out.show.length < 6) out.show.push(it.id);
+  }
+
+  const b = r.booking && typeof r.booking === "object" ? (r.booking as Record<string, unknown>) : null;
+  if (b) {
+    const room = rooms[Number(b.room) - 1];
+    const day = typeof b.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.day) ? b.day : null;
+    const start = typeof b.start === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.start) ? b.start : null;
+    const minutes = Number.isFinite(Number(b.minutes)) && Number(b.minutes) >= 30 && Number(b.minutes) <= 720 ? Math.round(Number(b.minutes) / 15) * 15 : null;
+    if (room || day || start) out.booking = { place_id: room?.id ?? null, day, start, minutes };
+  }
+
   // An order with nothing usable is not an order.
   if (out.intent === "order" && !out.lines.length && !out.unsure.some((u) => u.candidates.length) && !out.sold_out.length) out.intent = "other";
   return out;
@@ -342,12 +370,12 @@ export function cartKey(l: { menu_item_id: string; options: { choice_id: string 
 
 /** Short, friendly line for a refusal before the model is called. Arabic first, English second. */
 export const REASON_TEXT: Record<string, [string, string]> = {
-  off: ["الطلب بالصوت مش شغال دلوقتي. اطلب باللمس عادي.", "Voice ordering is off right now. Tap to order as usual."],
-  paused: ["الطلب بالصوت واقف شوية. اطلب باللمس عادي.", "Voice ordering is resting for a bit. Tap to order as usual."],
-  quota: ["خلصنا حصة الطلب بالصوت النهارده. اطلب باللمس عادي.", "Voice ordering is done for today. Tap to order as usual."],
-  busy: ["في ضغط دلوقتي، جرب كمان دقيقة أو اطلب باللمس.", "It's busy right now. Try again in a minute or tap to order."],
-  slow_down: ["طلبات صوت كتير. جرب بعدين أو اطلب باللمس.", "Too many voice requests. Try later or tap to order."],
-  blocked: ["الطلب بالصوت مش متاح. اطلب باللمس أو نادي حد من الفريق.", "Voice ordering isn't available. Tap to order or call staff."],
-  empty: ["مسمعتش حاجة. دوس على الزرار واتكلم.", "I didn't hear anything. Hold the button and speak."],
-  error: ["مقدرتش أسمعك كويس. جرب تاني أو اطلب باللمس.", "Couldn't hear that. Try again or tap your order."],
+  off: ["المساعد مش شغال دلوقتي. اطلب من المنيو عادي.", "The assistant is off right now. Order from the menu as usual."],
+  paused: ["المساعد واقف شوية. اطلب من المنيو عادي.", "The assistant is resting for a bit. Order from the menu as usual."],
+  quota: ["المساعد خلّص حصته النهارده. اطلب من المنيو عادي.", "The assistant is done for today. Order from the menu as usual."],
+  busy: ["في ضغط دلوقتي، جرب كمان دقيقة أو اطلب من المنيو.", "It's busy right now. Try again in a minute or order from the menu."],
+  slow_down: ["رسايل كتير في وقت قصير. استنى شوية أو اطلب من المنيو.", "That's a lot of messages at once. Wait a bit or order from the menu."],
+  blocked: ["المساعد مش متاح ليك دلوقتي. اطلب من المنيو أو نادي حد من الفريق.", "The assistant isn't available to you right now. Order from the menu or call staff."],
+  empty: ["مسمعتش حاجة. دوس على الميكروفون واتكلم.", "I didn't hear anything. Tap the mic and speak."],
+  error: ["مقدرتش أفهم ده. جرب تاني بكلام تاني أو اطلب من المنيو.", "I couldn't get that. Try different words or order from the menu."],
 };
