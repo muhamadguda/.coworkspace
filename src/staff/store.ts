@@ -156,7 +156,7 @@ function onOnline() {
 function subscribeRealtime() {
   const sb = supabase();
   channel = sb.channel("staff-feed");
-  for (const table of ["orders", "order_items", "bookings", "bills", "room_sessions", "session_segments", "menu_items", "payments", "customers", "cash_days", "cash_outs", "customer_bundles", "staff_calls"]) {
+  for (const table of ["orders", "order_items", "bookings", "bills", "room_sessions", "session_segments", "menu_items", "payments", "customers", "cash_days", "cash_outs", "customer_bundles", "staff_calls", "tills"]) {
     // 1.5 s debounce: one counter action touches several tables (order + items + bill).
     channel.on("postgres_changes", { event: "*", schema: "public", table }, () => scheduleRefresh(1500));
   }
@@ -187,7 +187,7 @@ export async function refresh() {
   refreshing = true;
   const startedAt = Date.now();
   try {
-    const snap = await rpc<Snapshot>("staff_snapshot2");
+    const snap = await loadSnapshot();
     // The device's clock can be wrong. Measure it against the server (halfway through the request) and
     // use the corrected time for every op and every timer, so fees don't depend on a tablet's clock.
     const serverMs = Date.parse(snap.server_time);
@@ -204,6 +204,20 @@ export async function refresh() {
     else if (isAuthError(e)) set({ needsAuth: true }, false);
   } finally {
     refreshing = false;
+  }
+}
+
+// staff_snapshot3 adds shift tills and the team's names; before its migration, fall back to staff_snapshot2.
+let snapFn = "staff_snapshot3";
+async function loadSnapshot() {
+  try {
+    return await rpc<Snapshot>(snapFn);
+  } catch (e) {
+    if (snapFn === "staff_snapshot3" && (e as { code?: string })?.code === "PGRST202") {
+      snapFn = "staff_snapshot2";
+      return rpc<Snapshot>(snapFn);
+    }
+    throw e;
   }
 }
 
@@ -257,14 +271,19 @@ export function dismissFailed(i: number) {
   set({ failed: state.failed.filter((_, idx) => idx !== i) });
 }
 
-// Entry point is staff_op9 (security checks). Until its migration is applied, fall back to staff_op8.
-// Once applied, staff_op8 is locked (42501), so a page that fell back switches forward again.
-let opFn = "staff_op9";
+// Entry point is staff_op10 (shift tills, then staff_op9's security checks). Until its migration is applied,
+// fall back to staff_op9, then staff_op8. Once staff_op9 is in, staff_op8 is locked (42501), so a page that
+// fell back that far switches forward again.
+let opFn = "staff_op10";
 async function sendOp(op: unknown) {
   try {
     return await rpc(opFn, { op });
   } catch (e) {
     const code = (e as { code?: string })?.code;
+    if (opFn === "staff_op10" && code === "PGRST202") {
+      opFn = "staff_op9";
+      return sendOp(op);
+    }
     if (opFn === "staff_op9" && code === "PGRST202") {
       opFn = "staff_op8";
       return rpc(opFn, { op });

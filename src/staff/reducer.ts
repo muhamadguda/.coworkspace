@@ -6,6 +6,7 @@ import { rateFor } from "@/lib/pricing";
 import type { Bill, ChosenOption, MenuItem, Order, OrderItem, Snapshot } from "@/lib/types";
 import { takeawayPhone } from "@/lib/takeaway";
 import { fnbTotal, vipOff, vipRates, vipWins } from "@/lib/vip";
+import { tillDayAt, tillStats } from "@/lib/till";
 
 export type OpType =
   | "open_day"
@@ -40,7 +41,10 @@ export type OpType =
   | "sell_bundle"
   | "stock_adjust"
   | "handle_call"
-  | "set_offers";
+  | "set_offers"
+  | "till_open"
+  | "till_handoff"
+  | "till_receive";
 
 export type Op = {
   id: string;
@@ -122,7 +126,7 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
   const at = op.at;
   const rollover = s.settings.day_rollover_hour;
   // A day closed early ends at its close (mirrors public.business_day()).
-  const businessDay = (t: string, r: number) => businessDayAt(t, r, [s.cash_day, s.last_cash_day]);
+  const businessDay = (t: string, r: number) => tillDayAt(s, t) ?? businessDayAt(t, r, [s.cash_day, s.last_cash_day]);
   switch (op.type) {
     case "open_day": {
       const day = businessDay(at, rollover);
@@ -137,6 +141,39 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
     case "close_day":
       if (!s.cash_day || s.cash_day.business_day !== p.business_day) return s;
       return { ...s, cash_day: { ...s.cash_day, closing_counted: round2(Number(p.counted)), closed_at: at, note: p.note ?? "" } };
+    case "till_open":
+    case "till_receive": {
+      const tills = s.tills ?? [];
+      if (tills.some((t) => t.id === p.id) || tills.some((t) => !t.closed_at)) return s;
+      const prev = op.type === "till_receive" ? tills.find((t) => t.id === p.from_till) : undefined;
+      if (op.type === "till_receive" && (!prev || !prev.closed_at || prev.received_at)) return s;
+      const lastDay = tills.map((t) => t.business_day).sort().at(-1);
+      const clockDay = businessDayAt(at, rollover, [s.cash_day, s.last_cash_day]);
+      const day = lastDay && lastDay > clockDay ? lastDay : clockDay;
+      const cash = round2(Number(p.cash) || 0);
+      const counts = (p.counts ?? {}) as Record<string, number>;
+      const till = {
+        id: p.id, business_day: day, opened_by: s.me.user_id, opened_at: at, opening_cash: cash, opening_counts: counts, from_till: prev?.id ?? null, shift_id: null,
+        closed_at: null, closed_by: null, closing_cash: null, closing_counts: null, system_counts: null, expected_cash: null, totals: null, close_note: "",
+        handed_to: null, received_at: null, received_by: null, received_cash: null, received_counts: null, receive_note: "", mismatch: false,
+      };
+      const list = prev
+        ? tills.map((t) => (t.id === prev.id ? { ...t, received_at: at, received_by: s.me.user_id, received_cash: cash, received_counts: counts, receive_note: p.note ?? "" } : t))
+        : tills;
+      const newDay = s.cash_day?.business_day !== day;
+      return {
+        ...s,
+        tills: [...list, till],
+        ...(newDay ? { last_cash_day: s.cash_day ?? s.last_cash_day, cash_day: { business_day: day, opening_float: cash, opened_at: at, closing_counted: null, expected_cash: null, closed_at: null, note: "" } } : {}),
+      };
+    }
+    case "till_handoff": {
+      const t = (s.tills ?? []).find((x) => x.id === p.till_id);
+      if (!t || t.closed_at) return s;
+      const totals = tillStats(s, { ...t, closed_at: at }, new Date(at));
+      const closed = { ...t, closed_at: at, closed_by: s.me.user_id, closing_cash: round2(Number(p.cash) || 0), closing_counts: p.counts ?? {}, expected_cash: totals.expected, totals, close_note: p.note ?? "", handed_to: p.to ?? null };
+      return { ...s, tills: (s.tills ?? []).map((x) => (x.id === t.id ? closed : x)) };
+    }
     case "ensure_customer": {
       if (s.customers.some((c) => c.id === p.id || c.phone === p.phone)) return s;
       return { ...s, customers: [...s.customers, { id: p.id, phone: p.phone, name: p.name ?? "", code: null, debt_limit: 0, outstanding: 0 }] };

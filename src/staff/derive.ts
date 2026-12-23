@@ -3,6 +3,7 @@ import type { Bill, Booking, Customer, CustomerBundle, Order, OrderItem, Place, 
 import { matchesSearch, normalizeSearch } from "@/lib/search";
 import { itemsTotalFor } from "./reducer";
 import { isTakeaway } from "@/lib/takeaway";
+import { tillDayAt } from "@/lib/till";
 
 export const activeSessionAt = (s: Snapshot, placeId: string) => s.sessions.find((x) => x.place_id === placeId && x.status === "active");
 export const activeSessionsAt = (s: Snapshot, placeId: string) => s.sessions.filter((x) => x.place_id === placeId && x.status === "active").sort((a, b) => a.started_at.localeCompare(b.started_at));
@@ -54,7 +55,9 @@ export function carriedFloat(s: Snapshot, day: string): number | null {
   return round2(prev.opening_float + cashIn - out);
 }
 
-export const currentBusinessDay = (s: Snapshot, now = new Date()) => businessDayAt(now, s.settings.day_rollover_hour, [s.cash_day, s.last_cash_day]);
+/** The day by the tills (a shift belongs to the day it started on), else by the clock. Mirrors public.business_day(). */
+export const businessDayOf = (s: Snapshot, at: Date | string) => tillDayAt(s, at) ?? businessDayAt(at, s.settings.day_rollover_hour, [s.cash_day, s.last_cash_day]);
+export const currentBusinessDay = (s: Snapshot, now = new Date()) => businessDayOf(s, now);
 
 /** Already paid on a bill that is still open (it was closed, then reopened). */
 export const paidOnBill = (s: Snapshot, billId: string) => round2(s.payments.filter((p) => p.bill_id === billId && !p.voided_at).reduce((a, p) => a + p.amount, 0));
@@ -68,7 +71,8 @@ export function dayStats(s: Snapshot, day: string) {
   const opening = s.cash_day?.business_day === day ? s.cash_day.opening_float : 0;
   const tk = s.bills.filter((b) => b.status === "closed" && b.business_day === day && isTakeaway(s.customers.find((c) => c.id === b.customer_id)));
   const takeaway = { count: tk.length, total: round2(tk.reduce((a, b) => a + (b.total ?? 0), 0)) };
-  return { byMethod, outs, cashOut, opening, takeaway, expected: round2(opening + byMethod.cash - cashOut), total: round2(byMethod.cash + byMethod.instapay + byMethod.vf_cash) };
+  const payLater = round2(s.bills.filter((b) => b.status === "closed" && b.business_day === day).reduce((a, b) => a + (b.pay_later || 0), 0));
+  return { byMethod, outs, cashOut, opening, takeaway, payLater, expected: round2(opening + byMethod.cash - cashOut), total: round2(byMethod.cash + byMethod.instapay + byMethod.vf_cash) };
 }
 
 export function upcomingBookingFor(s: Snapshot, placeId: string, now: Date, withinMinutes: number): Booking | undefined {

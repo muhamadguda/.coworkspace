@@ -56,6 +56,7 @@ export function InventoryView() {
                 <span className={cx("num text-xl font-bold min-w-12 text-end", qty <= 0 ? "text-busy" : isLowStock(i) && "text-warn")}>{qty}</span>
                 {qty <= 0 ? <Pill tone="busy">{t("sk.out")}</Pill> : isLowStock(i) ? <Pill tone="warn">{t("sk.low")}</Pill> : <Pill tone="free">{t("inv.ok")}</Pill>}
                 {isOwner ? <LowAt item={i} /> : null}
+                {isOwner ? <HandoffToggle item={i} /> : null}
                 <Button size="sm" variant="primary" onClick={() => setStocking(i)}>{t("sk.restock")} / {t("sk.count")}</Button>
               </div>
             );
@@ -111,6 +112,14 @@ function ChooseItems({ items }: { items: MenuItem[] }) {
       })}
     </Card>
   );
+}
+
+/** Owner: count this item at every shift handoff. */
+function HandoffToggle({ item }: { item: MenuItem }) {
+  const { t } = useI18n();
+  const online = useOnline();
+  const save = useSaveItem();
+  return <Toggle id={`inv-handoff-${item.id}`} checked={!!item.count_at_handoff} label={t("tl.countAtHandoff")} onChange={(x) => { if (online) void save(item.id, { count_at_handoff: x }); }} />;
 }
 
 /** Owner: "warn me at" level, saved when the field loses focus. */
