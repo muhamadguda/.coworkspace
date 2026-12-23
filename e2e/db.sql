@@ -1869,7 +1869,16 @@ begin
   assert (r->'my_shift'->>'id')::uuid = s2, 'the counter knows my shift';
   assert (r->'next_shift'->>'user_id')::uuid = b, 'and who''s on next';
   assert jsonb_array_length(r->'team') >= 2, 'the team''s names are there for the handoff';
+  -- A first till never closes an older day that was left open.
   perform set_config('role', 'postgres', true);
+  delete from tills;
+  insert into cash_days (business_day, opening_float, opened_at) values (d - 5, 10, now() - interval '5 days') on conflict (business_day) do update set closed_at = null;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'till_open', 'payload', jsonb_build_object('id', gen_random_uuid(), 'cash', 50)));
+  perform set_config('role', 'postgres', true);
+  assert (select closed_at is null from cash_days where business_day = d - 5), 'an old open day is left alone';
+  delete from tills;
   raise notice 'attendance tests: all passed';
 end $att$;
 
