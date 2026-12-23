@@ -156,3 +156,96 @@ test("chat booking: a card to check, and only the customer's tap sends the reque
     sql(`update settings set voice_enabled = false where id = 1`);
   }
 });
+
+test("chat order: the phone is asked on the card, without leaving the chat, and a known number needs no code on its own phone", async ({ browser }) => {
+  const token = sql(`select qr_token from places where name_en = 'Table 2'`);
+  const phone = "010" + String(Date.now()).slice(-8);
+  const run = async (expectCode: boolean) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.addInitScript(() => {
+      localStorage.setItem("dot.lang", "en");
+      localStorage.setItem("dot.installed", "1");
+    });
+    await stubAssistant(page, "en");
+    await page.goto(`/menu?t=${token}`);
+    await page.locator("[data-assistant-bar]").click();
+    const chat = page.locator("[data-assistant-chat]");
+    await chat.getByRole("textbox").fill("two espressos and a water");
+    await chat.getByRole("textbox").press("Enter");
+    const card = chat.locator("[data-chat-confirm]");
+    await card.locator("[data-chat-confirm-phone]").fill(phone);
+    await card.locator("[data-chat-confirm-button]").click();
+    if (expectCode) {
+      // A number with an account, on another account's phone, needs its code right on the card.
+      await expect(card.locator("[data-chat-confirm-code]")).toBeVisible();
+      await expect(chat).toBeVisible();
+      await page.screenshot({ path: `${SHOTS}/en-7-chat-code.png` });
+      await card.locator("[data-chat-confirm-code]").fill(sql(`select code from customers where phone = '${phone}'`));
+      await card.locator("[data-chat-confirm-button]").click();
+    }
+    await expect(chat.locator("[data-chat-placed]")).toBeVisible();
+    await page.close();
+  };
+  sql(`update settings set voice_enabled = true where id = 1`);
+  try {
+    await run(false);
+    // The same customer again from a cleared browser on the same phone: phone only.
+    await run(false);
+    await expect.poll(() => sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${phone}'`)).toBe("2");
+  } finally {
+    sql(`update settings set voice_enabled = false where id = 1`);
+    sql(`update orders set status = 'rejected' where customer_id in (select id from customers where phone = '${phone}') and status = 'new'`);
+  }
+});
+
+test("phone only: no code on a phone's own number; another account on the same phone needs its code", async ({ browser }) => {
+  const token = sql(`select qr_token from places where name_en = 'Table 2'`);
+  const stamp = String(Date.now()).slice(-7);
+  const mohamed = "0101" + stamp;
+  const hamza = "0102" + stamp;
+  sql(`insert into customers (phone, name, code) values ('${hamza}', 'Hamza', '${stamp.slice(-6)}')`);
+  const order = async (page: import("@playwright/test").Page, phone: string) => {
+    await page.goto(`/menu?t=${token}`);
+    await page.locator("[data-assistant-bar]").click();
+    const chat = page.locator("[data-assistant-chat]");
+    await chat.getByRole("textbox").fill("two espressos and a water");
+    await chat.getByRole("textbox").press("Enter");
+    const card = chat.locator("[data-chat-confirm]");
+    await card.locator("[data-chat-confirm-phone]").fill(phone);
+    await card.locator("[data-chat-confirm-button]").click();
+    return chat;
+  };
+  const phonePage = async (width: number) => {
+    const ctx = await browser.newContext({ viewport: { width, height: 844 } });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem("dot.lang", "en");
+      localStorage.setItem("dot.installed", "1");
+    });
+    await stubAssistant(page, "en");
+    return { ctx, page };
+  };
+  sql(`update settings set voice_enabled = true where id = 1`);
+  try {
+    // Mohamed's phone: his own new number, no code.
+    const a = await phonePage(390);
+    let chat = await order(a.page, mohamed);
+    await expect(chat.locator("[data-chat-placed]")).toBeVisible();
+    // He forgets himself on this phone and types Hamza's number: the card asks for Hamza's code.
+    await a.page.evaluate(() => localStorage.removeItem("dot.me"));
+    chat = await order(a.page, hamza);
+    await expect(chat.locator("[data-chat-confirm-code]")).toBeVisible();
+    expect(sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${hamza}'`)).toBe("0");
+    await a.ctx.close();
+
+    // Hamza on his own phone (a different screen): phone only is enough.
+    const b = await phonePage(412);
+    chat = await order(b.page, hamza);
+    await expect(chat.locator("[data-chat-placed]")).toBeVisible();
+    await b.ctx.close();
+    await expect.poll(() => sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone in ('${mohamed}', '${hamza}')`)).toBe("2");
+  } finally {
+    sql(`update settings set voice_enabled = false where id = 1`);
+    sql(`update orders set status = 'rejected' where customer_id in (select id from customers where phone in ('${mohamed}', '${hamza}')) and status = 'new'`);
+  }
+});

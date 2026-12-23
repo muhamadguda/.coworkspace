@@ -440,7 +440,7 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
   const toast = useToast();
   const [me] = useState(getIdentity);
   // A phone that already has an account needs its code too, so nobody can order on someone else's tab.
-  const [askCode, setAskCode] = useState(!!me.code);
+  const [askCode, setAskCode] = useState(false);
   const [phone, setPhone] = useState(me.phone);
   const [code, setCode] = useState(me.code);
   const [name, setName] = useState(me.name);

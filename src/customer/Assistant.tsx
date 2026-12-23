@@ -11,10 +11,11 @@ import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
 import { isValidPhone } from "@/lib/phone";
 import { MAX_CLIP_SECONDS, REASON_TEXT, type VoiceDraft } from "@/lib/voice";
 import type { CartLine, Catalog, ChosenOption, MenuItem, OrderStatus } from "@/lib/types";
-import { Button, Pill, cx } from "@/components/ui";
+import { Button, Input, Pill, cx } from "@/components/ui";
 import { getIdentity, type QrPlace } from "./local";
 import { placeOrder } from "./placeOrder";
 import { BookingCard } from "./BookingCard";
+import { LiveTalk } from "./LiveTalk";
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -185,6 +186,9 @@ export function Assistant({
   const online = useOnline();
   const cartCount = cart.reduce((a, l) => a + l.qty, 0);
   const [placing, setPlacing] = useState(false);
+  // The confirm card asks for the code after the server says it's needed, and shows its own errors.
+  const [askCode, setAskCode] = useState(false);
+  const [confirmErr, setConfirmErr] = useState<string | null>(null);
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -193,6 +197,10 @@ export function Assistant({
   const [listening, setListening] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [askConsent, setAskConsent] = useState(false);
+  // Voice calls with Dot (Gemini Live), when the owner turned them on.
+  const [live, setLive] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const callAfterConsent = useRef(false);
   const sr = useRef<SR | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -207,8 +215,12 @@ export function Assistant({
 
   useEffect(() => {
     let alive = true;
-    rpc<{ on: boolean }>("voice_status")
-      .then((r) => alive && setOn(!!r?.on))
+    rpc<{ on: boolean; live?: boolean }>("voice_status")
+      .then((r) => {
+        if (!alive) return;
+        setOn(!!r?.on);
+        setLive(!!r?.live && typeof AudioContext !== "undefined" && !!navigator.mediaDevices?.getUserMedia);
+      })
       .catch(() => {});
     return () => {
       alive = false;
@@ -262,6 +274,12 @@ export function Assistant({
   function close() {
     if (listening) stopListening(true);
     setOpen(false);
+  }
+
+  /** The call takes the whole screen; the chat comes back when it ends, with what was agreed. */
+  function startCall() {
+    setOpen(false);
+    setCalling(true);
   }
 
   function openChat(listen: boolean) {
@@ -451,29 +469,33 @@ export function Assistant({
     setMsgs((x) => [...x, { id: uid(), who: "dots", text: "", kind: "confirm" }]);
   }
 
-  /** The customer tapped Confirm. Without a saved phone (or a code where one is needed) the full sheet asks for it. */
-  async function confirmOrder() {
+  /** The customer tapped Confirm, with the phone and code typed on the card (or saved on this phone). */
+  async function confirmOrder(phone: string, code: string) {
     const me = getIdentity();
     const toStation = !!station;
     if (!cart.length || placing) return;
-    if (!isValidPhone(me.phone) || (toStation && !/^\d{6}$/.test(me.code))) {
-      close();
-      onReview();
+    setConfirmErr(null);
+    if (!isValidPhone(phone)) {
+      setConfirmErr(t("err.bad_phone"));
+      return;
+    }
+    const c6 = /^\d{6}$/.test(code.trim()) ? code.trim() : null;
+    if (toStation && !c6) {
+      setAskCode(true);
+      setConfirmErr(t("stn.needCode"));
       return;
     }
     setPlacing(true);
     try {
-      const res = await placeOrder({ orderId: crypto.randomUUID(), cart, place, phone: me.phone, code: me.code && /^\d{6}$/.test(me.code) ? me.code : null, name: me.name, note: "", toStation });
+      const res = await placeOrder({ orderId: crypto.randomUUID(), cart, place, phone, code: c6, name: me.name, note: "", toStation });
+      setAskCode(false);
       setMsgs((x) => [...x.filter((m) => m.kind !== "confirm"), { id: uid(), who: "dots", text: "", kind: "placed", orderId: res.orderId, code: res.customerCode }]);
       onPlaced(res.customerCode, res.orderId);
     } catch (e) {
       const c = isNetworkError(e) ? "network" : errorCode(e);
-      if (c === "code_required") {
-        close();
-        onReview();
-        return;
-      }
-      setMsgs((x) => [...x, { id: uid(), who: "dots", text: errText(c), error: true }]);
+      // A known number needs its code; ask for it right here.
+      if (c === "code_required" || c === "customer_not_found") setAskCode(true);
+      setConfirmErr(errText(c));
     } finally {
       setPlacing(false);
     }
@@ -517,6 +539,26 @@ export function Assistant({
         </div>
       ) : null}
 
+      {calling ? (
+        <LiveTalk
+          catalog={catalog}
+          token={token}
+          open={calling}
+          onClose={() => {
+            setCalling(false);
+            setOpen(true);
+          }}
+          onAddLines={(lines) => {
+            onAddLines(lines);
+            // What the call put in the cart shows here, ready for the customer's Confirm.
+            setMsgs((x) => [...x, { id: uid(), who: "dots", text: t("as.callAdded"), added: lines }, { id: uid(), who: "dots", text: "", kind: "confirm" }]);
+          }}
+          onPick={onPick}
+          onReview={() => setOpen(true)}
+          onUnavailable={() => setLive(false)}
+        />
+      ) : null}
+
       {open ? (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <div
@@ -536,6 +578,26 @@ export function Assistant({
                   {listening ? t("as.listening") : busy ? t("as.thinking") : t("as.knows")}
                 </span>
               </div>
+              {live && online ? (
+                <button
+                  type="button"
+                  data-voice-call
+                  onClick={() => {
+                    if (localStorage.getItem(CONSENT_KEY) !== "1") {
+                      callAfterConsent.current = true;
+                      setAskConsent(true);
+                    } else startCall();
+                  }}
+                  disabled={busy || listening || calling}
+                  aria-label={t("v.live")}
+                  className="h-9 px-2.5 shrink-0 flex items-center gap-1.5 rounded-[2px] border-2 border-strong bg-surface text-sm font-semibold disabled:opacity-50"
+                >
+                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />
+                  </svg>
+                  <span className="hidden min-[400px]:inline">{t("v.live")}</span>
+                </button>
+              ) : null}
               {cartCount > 0 ? (
                 <Button size="sm" variant="accent" onClick={() => { close(); onReview(); }}>
                   {t("as.review")} <span className="num">{cartCount}</span>
@@ -568,7 +630,7 @@ export function Assistant({
                     </p>
                   ) : m.kind === "confirm" ? (
                     m.id === lastConfirm && cart.length ? (
-                      <ConfirmCard key={m.id} cart={cart} total={cartTotal} place={place} placing={placing} onConfirm={confirmOrder} onEdit={() => { close(); onReview(); }} item={item} />
+                      <ConfirmCard key={m.id} cart={cart} total={cartTotal} place={place} placing={placing} askCode={askCode || !!station} error={confirmErr} onConfirm={confirmOrder} onEdit={() => { close(); onReview(); }} item={item} />
                     ) : null
                   ) : m.kind === "placed" ? (
                     <PlacedCard key={m.id} orderId={m.orderId!} code={m.code ?? null} />
@@ -612,7 +674,7 @@ export function Assistant({
                 <p className="text-sm">{t("v.consentBody")}</p>
                 <div className="flex gap-2 justify-end">
                   <Button size="sm" onClick={() => setAskConsent(false)}>{t("common.cancel")}</Button>
-                  <Button size="sm" variant="accent" onClick={() => { localStorage.setItem(CONSENT_KEY, "1"); setAskConsent(false); startListening(); }}>
+                  <Button size="sm" variant="accent" onClick={() => { localStorage.setItem(CONSENT_KEY, "1"); setAskConsent(false); if (callAfterConsent.current) { callAfterConsent.current = false; startCall(); } else startListening(); }}>
                     {t("v.consentOk")}
                   </Button>
                 </div>
@@ -798,9 +860,12 @@ function ItemTile({ it, qty, onAdd, onLess, onPick }: { it: MenuItem; qty: numbe
 }
 
 /** The order to confirm, read from the live cart. Only the customer's tap on Confirm places it. */
-function ConfirmCard({ cart, total, place, placing, onConfirm, onEdit, item }: { cart: CartLine[]; total: number; place: QrPlace | null; placing: boolean; onConfirm: () => void; onEdit: () => void; item: (id: string) => MenuItem | undefined }) {
+function ConfirmCard({ cart, total, place, placing, askCode, error, onConfirm, onEdit, item }: { cart: CartLine[]; total: number; place: QrPlace | null; placing: boolean; askCode: boolean; error: string | null; onConfirm: (phone: string, code: string) => void; onEdit: () => void; item: (id: string) => MenuItem | undefined }) {
   const { t, n, money } = useI18n();
-  const me = getIdentity();
+  const [me] = useState(() => getIdentity());
+  const [phone, setPhone] = useState(me.phone);
+  const [code, setCode] = useState(me.code);
+  const savedPhone = isValidPhone(me.phone);
   return (
     <div className="ms-9 grid gap-3 rounded-[2px] border-2 border-strong bg-surface p-3" data-chat-confirm>
       <div className="flex items-baseline justify-between gap-3">
@@ -825,9 +890,22 @@ function ConfirmCard({ cart, total, place, placing, onConfirm, onEdit, item }: {
         <span>{t("common.total")}</span>
         <span className="num">{money(total)}</span>
       </div>
-      <p className="text-xs text-muted">{isValidPhone(me.phone) ? t("as.confirmAs", { phone: `•••${me.phone.slice(-3)}` }) : t("as.confirmNeedsPhone")}</p>
+      {savedPhone && !askCode ? (
+        <p className="text-xs text-muted">{t("as.confirmAs", { phone: `•••${me.phone.slice(-3)}` })}</p>
+      ) : (
+        <div className="grid gap-2">
+          {!savedPhone ? (
+            <Input type="tel" inputMode="tel" dir="ltr" autoComplete="tel" aria-label={t("common.phone")} placeholder={t("common.phone")} value={phone} onChange={(e) => setPhone(e.target.value)} data-chat-confirm-phone />
+          ) : null}
+          {askCode ? (
+            <Input numeric dir="ltr" maxLength={6} aria-label={t("common.code")} placeholder={t("common.code")} value={code} onChange={(e) => setCode(e.target.value)} data-chat-confirm-code />
+          ) : null}
+          <p className="text-xs text-muted">{askCode ? t("as.codeHint") : t("as.phoneHint")}</p>
+        </div>
+      )}
+      {error ? <p className="text-sm text-busy" role="alert">{error}</p> : null}
       <div className="grid grid-cols-[1fr_auto] gap-2">
-        <Button variant="accent" size="lg" busy={placing} onClick={onConfirm} data-chat-confirm-button>
+        <Button variant="accent" size="lg" busy={placing} onClick={() => onConfirm(savedPhone ? me.phone : phone, code)} data-chat-confirm-button>
           {t("as.confirm")}
         </Button>
         <Button size="lg" onClick={onEdit}>{t("as.edit")}</Button>

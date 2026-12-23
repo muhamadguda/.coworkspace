@@ -40,6 +40,8 @@ export type Settings = {
   voice_rpd?: number;
   voice_cap_usd?: number;
   voice_nudges?: boolean;
+  voice_live_enabled?: boolean;
+  voice_live_seconds?: number;
   updated_at?: string;
 };
 

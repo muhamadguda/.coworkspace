@@ -6,7 +6,8 @@ import { useI18n } from "@/lib/i18n";
 import { rpc } from "@/lib/supabase";
 import type { Catalog } from "@/lib/types";
 import { LangSwitch, Logo, cx } from "@/components/ui";
-import { getQrPlace, setQrPlace, type QrPlace } from "./local";
+import { getIdentity, getQrPlace, setQrPlace, type QrPlace } from "./local";
+import { bindDevice } from "./devicePass";
 import { MenuView } from "./MenuView";
 import { BillView } from "./BillView";
 import { BookView } from "./BookView";
@@ -27,6 +28,17 @@ export function CustomerApp() {
         setLoadError(false);
       })
       .catch(() => setLoadError(true));
+  }, []);
+
+  // A number saved on this phone from before: tie the phone to it once, so phone-only sign-in knows it.
+  useEffect(() => {
+    try {
+      const me = getIdentity();
+      if (me.phone && me.code && sessionStorage.getItem("dot.bound") !== me.phone) {
+        sessionStorage.setItem("dot.bound", me.phone);
+        bindDevice(me.phone, me.code);
+      }
+    } catch {}
   }, []);
 
   useEffect(() => {
