@@ -54,8 +54,12 @@ for (const lang of ["ar", "en"] as const) {
       await expect(chat).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${lang}-2-chat-empty.png` });
 
-      await chat.getByRole("textbox").fill(lang === "ar" ? "اتنين إسبريسو وواحد مياه" : "two espressos and a water");
-      await chat.locator("button[type=submit]").click();
+      const box = chat.getByRole("textbox");
+      await box.fill(lang === "ar" ? "اتنين إسبريسو وواحد مياه" : "two espressos and a water");
+      // The send button sits inside the phone's screen, next to the box.
+      const send = await chat.locator("button[type=submit]").boundingBox();
+      expect(send && send.x >= 0 && send.x + send.width <= 390 && send.y + send.height <= 844, `send button at ${JSON.stringify(send)}`).toBeTruthy();
+      await box.press("Enter");
       await expect(chat.locator("[data-voice-nudge]")).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${lang}-3-chat-reply.png` });
 
