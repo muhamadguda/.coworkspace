@@ -233,6 +233,11 @@ export function splitEqual(fee: number, billIds: string[]): { bill_id: string; a
  * minimum/rounding minutes at the last mode) up to the balance. A bundle tied to a mode
  * only covers minutes in that mode. Returns the minutes used and their value.
  */
+/** Balance given to an unlimited membership pass (matches the server: 10M minutes, about 19 years). */
+export const UNLIMITED_MINUTES = 10_000_000;
+/** True for a membership pass balance: nothing this big comes from hours bought. */
+export const isUnlimitedBalance = (minutesLeft: number) => minutesLeft >= 1_000_000;
+
 export function bundleCredit(fee: Pick<RoomFee, "lines" | "extraMinutes" | "extraRate" | "extraAmount" | "fee">, balanceMinutes: number, modeId: string | null) {
   let left = Math.max(0, balanceMinutes);
   let minutes = 0;

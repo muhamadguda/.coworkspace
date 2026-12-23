@@ -75,7 +75,9 @@ export async function POST(request: Request) {
     for (const id of Object.values(numbers)) prices[id] = ctx.priceOf(id);
 
     await done({ outcome: "ok", intent: "live", latency_ms: Date.now() - started, cost_usd: LIVE_EST_USD });
-    return json({ ok: true, request_id: g.id, token: auth.name, model, seconds, numbers, prices, api_version: process.env.GEMINI_LIVE_API_VERSION || "v1alpha" });
+    // Room R-numbers in the same order as ROOMS in the prompt, so propose_booking can name one.
+    const rooms = (ctx.catalog.places ?? []).filter((p) => p.kind === "room" && p.active !== false).map((p) => p.id);
+    return json({ ok: true, request_id: g.id, token: auth.name, model, seconds, numbers, prices, rooms, api_version: process.env.GEMINI_LIVE_API_VERSION || "v1alpha" });
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     const quota = /429|quota|RESOURCE_EXHAUSTED/i.test(msg);

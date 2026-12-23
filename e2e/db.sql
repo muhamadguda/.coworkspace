@@ -1773,6 +1773,11 @@ begin
   end loop;
   assert voice_gate(tok, 'live', 'ipL2', null, null)->>'reason' = 'slow_down', 'at most 5 live calls an hour per network';
   assert (voice_gate(tok, 'menu', 'ipL2', null, null)->>'ok')::boolean, 'the live limit leaves the mic alone';
+  for i in 1..3 loop
+    r := voice_gate(tok, 'live', 'ipL' || (10 + i), '01055512399', null);
+    assert (r->>'ok')::boolean, format('customer call %s: %s', i, r);
+  end loop;
+  assert voice_gate(tok, 'live', 'ipL20', '01055512399', null)->>'reason' = 'slow_down', 'at most 3 live calls an hour per customer, from any network';
   perform set_config('role', 'postgres', true);
   update settings set voice_enabled = false where id = 1;
   perform set_config('role', 'anon', true);

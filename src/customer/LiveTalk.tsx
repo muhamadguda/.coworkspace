@@ -7,11 +7,12 @@
 
 import { useEffect, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/lib/i18n";
-import { REASON_TEXT, type DraftLine } from "@/lib/voice";
-import { bytesToBase64, indexFromNumbers, pcm16Base64ToFloat, runTool, toPcm16 } from "@/lib/voiceLive";
+import { REASON_TEXT, type BookingDraft, type DraftLine } from "@/lib/voice";
+import { bytesToBase64, indexFromNumbers, pcm16Base64ToFloat, runBookingTool, runTool, toPcm16 } from "@/lib/voiceLive";
 import type { CartLine, Catalog, ChosenOption, MenuItem } from "@/lib/types";
 import { Button, cx } from "@/components/ui";
 import { getIdentity } from "./local";
+import { cairoDay } from "@/lib/cairoTime";
 
 type Live = { sendRealtimeInput: (p: unknown) => void; sendToolResponse: (p: unknown) => void; close: () => void };
 type Phase = "connecting" | "live" | "ended";
@@ -31,6 +32,7 @@ export function LiveTalk({
   open,
   onClose,
   onAddLines,
+  onBooking,
   onPick,
   onReview,
   onUnavailable,
@@ -40,11 +42,13 @@ export function LiveTalk({
   open: boolean;
   onClose: () => void;
   onAddLines: (lines: CartLine[]) => void;
+  /** A booking card the call filled in; the customer checks it and sends it in the chat. */
+  onBooking: (booking: BookingDraft) => void;
   onPick: (item: MenuItem) => void;
   onReview: () => void;
   onUnavailable: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t, n, lang } = useI18n();
   const [phase, setPhase] = useState<Phase>("connecting");
   const [message, setMessage] = useState<string | null>(null);
   const [you, setYou] = useState("");
@@ -57,8 +61,11 @@ export function LiveTalk({
   const [speaker, setSpeaker] = useState<Speaker>("none");
   const mutedRef = useRef(false);
   const themDone = useRef(false);
+  const [turn, setTurn] = useState(0);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const cartRef = useRef<DraftLine[]>([]);
+  const bookingRef = useRef<BookingDraft | null>(null);
+  const [booking, setBooking] = useState<BookingDraft | null>(null);
   const session = useRef<Live | null>(null);
   const cleanup = useRef<(() => void) | null>(null);
   const handedOver = useRef(false);
@@ -81,6 +88,7 @@ export function LiveTalk({
       handedOver.current = true;
       const ready = cartRef.current.filter((l) => !l.needs_choice);
       if (ready.length) onAddLines(ready.map(toCartLine));
+      if (bookingRef.current) onBooking(bookingRef.current);
     }
     if (review) {
       hangUp();
@@ -155,7 +163,7 @@ export function LiveTalk({
         body: JSON.stringify({ token, phone: me.phone ?? "", code: me.code ?? "", lang }),
       }).catch(() => null);
       const body = (await res?.json().catch(() => null)) as
-        | { ok: boolean; reason?: string; request_id?: string; token?: string; model?: string; seconds?: number; numbers?: Record<string, string>; prices?: Record<string, number>; api_version?: string }
+        | { ok: boolean; reason?: string; request_id?: string; token?: string; model?: string; seconds?: number; numbers?: Record<string, string>; prices?: Record<string, number>; rooms?: string[]; api_version?: string }
         | null;
       if (cancelled) return;
       if (!body?.ok || !body.token || !body.model) {
@@ -175,6 +183,7 @@ export function LiveTalk({
       const allowed = new Set(Object.values(body.numbers ?? {}));
       const prices = body.prices ?? {};
       const priceOf = (id: string) => prices[id] ?? 0;
+      const roomIds = body.rooms ?? [];
 
       const { GoogleGenAI, Modality } = await import("@google/genai");
       if (cancelled) return;
@@ -215,6 +224,7 @@ export function LiveTalk({
                 // Each of Dot's turns replaces the caption, so it shows what Dot is saying now.
                 const fresh = themDone.current;
                 themDone.current = false;
+                if (fresh) setTurn((x) => x + 1);
                 setThem((x) => ((fresh ? "" : x) + sc.outputTranscription!.text).slice(-240));
               }
               if (sc?.turnComplete) {
@@ -226,6 +236,13 @@ export function LiveTalk({
                 const functionResponses = [];
                 let review = false;
                 for (const c of calls) {
+                  if (c.name === "propose_booking") {
+                    const b = runBookingTool((c.args ?? {}) as Record<string, unknown>, bookingRef.current, roomIds);
+                    bookingRef.current = b.booking;
+                    setBooking(b.booking);
+                    functionResponses.push({ id: c.id, name: c.name, response: b.response });
+                    continue;
+                  }
                   const out = runTool(c.name ?? "", (c.args ?? {}) as Record<string, unknown>, cartRef.current, index, allowed, priceOf);
                   cartRef.current = out.cart;
                   if (out.review) review = true;
@@ -233,7 +250,7 @@ export function LiveTalk({
                 }
                 setCart(cartRef.current);
                 session.current?.sendToolResponse({ functionResponses });
-                if (review && cartRef.current.length) setTimeout(() => handOver(true), 2500);
+                if (review && (cartRef.current.length || bookingRef.current)) setTimeout(() => handOver(true), 2500);
               }
               if (m.goAway) setTimeout(() => handOver(false), 500);
             },
@@ -329,10 +346,38 @@ export function LiveTalk({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const close = () => {
+  // Keep the screen awake during the call, so the phone doesn't lock mid-order. The browser drops the lock
+  // when the page is hidden, so take it again on return. Quietly nothing where it isn't supported.
+  useEffect(() => {
+    if (phase !== "live") return;
+    type Lock = { release: () => Promise<void> };
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Lock> } };
+    if (!nav.wakeLock) return;
+    let lock: Lock | null = null;
+    let done = false;
+    const take = () => {
+      if (done || document.visibilityState !== "visible") return;
+      nav.wakeLock!.request("screen").then(
+        (l) => {
+          if (done) l.release().catch(() => {});
+          else lock = l;
+        },
+        () => {},
+      );
+    };
+    take();
+    document.addEventListener("visibilitychange", take);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", take);
+      lock?.release().catch(() => {});
+    };
+  }, [phase]);
+
+  // Hanging up stops the audio at once; the card then plays its exit and closes.
+  const stop = () => {
     handOver(false);
     hangUp();
-    onClose();
   };
   const toggleMute = () => {
     mutedRef.current = !mutedRef.current;
@@ -351,6 +396,11 @@ export function LiveTalk({
               ? t("v.liveYouTalking")
               : t("v.liveListening");
 
+  const bookingLabel = (b: BookingDraft) => {
+    const room = catalog.places?.find((p) => p.id === b.place_id);
+    return [room ? n(room) : t("v.liveSpace"), b.day ? (b.day === cairoDay(0) ? t("as.today") : b.day.slice(5).replace("-", "/")) : null, b.start].filter(Boolean).join(" · ");
+  };
+
   if (!open) return null;
   const lines = cart.flatMap((l) => {
     const it = item(l.menu_item_id);
@@ -365,13 +415,16 @@ export function LiveTalk({
       total={total}
       message={message}
       them={them}
+      turn={turn}
       you={you}
       lines={lines}
+      booking={booking ? bookingLabel(booking) : null}
       muted={muted}
       mini={mini}
       onMini={setMini}
       onMute={toggleMute}
-      onClose={close}
+      onHangUp={stop}
+      onClose={onClose}
       onReview={() => handOver(true)}
       onPick={onPick}
     />
@@ -389,12 +442,15 @@ export function CallView({
   total,
   message,
   them,
+  turn = 0,
   you,
   lines,
+  booking = null,
   muted,
   mini,
   onMini,
   onMute,
+  onHangUp,
   onClose,
   onReview,
   onPick,
@@ -406,22 +462,37 @@ export function CallView({
   total: number;
   message: string | null;
   them: string;
+  /** Counts Dot's turns, so each new caption fades in. */
+  turn?: number;
   you: string;
   lines: CallLine[];
+  /** The booking card the call filled, as one short line. */
+  booking?: string | null;
   muted: boolean;
   mini: boolean;
   onMini: (v: boolean) => void;
   onMute: () => void;
+  /** Stops the call; the card closes itself after its exit. */
+  onHangUp?: () => void;
   onClose: () => void;
   onReview: () => void;
   onPick: (item: MenuItem) => void;
 }) {
   const { t, n } = useI18n();
   const needChoice = lines.filter((l) => l.needsChoice);
-  const ready = lines.some((l) => !l.needsChoice);
+  const ready = lines.some((l) => !l.needsChoice) || !!booking;
   const frac = total ? left / total : 1;
   const low = phase === "live" && left <= 20;
-  const close = onClose;
+  // Hang up: stop the audio now, fold the card back into Dot's dot, then close.
+  const [leaving, setLeaving] = useState(false);
+  const close = () => {
+    if (leaving) return;
+    onHangUp?.();
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) return onClose();
+    setLeaving(true);
+    setTimeout(onClose, 320);
+  };
   const setMini = onMini;
   const toggleMute = onMute;
 
@@ -439,13 +510,14 @@ export function CallView({
       data-voice-live
       data-call-phase={phase}
       data-call-mini={mini ? "" : undefined}
+      data-call-leaving={leaving ? "" : undefined}
       // Open, the card sits at the bottom; folded, it moves to the top so the cart bar stays in reach.
       className={cx("call-card fixed inset-x-0 z-[60] flex justify-center px-3 pointer-events-none", mini ? "top-0" : "bottom-0")}
       style={mini ? { paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)" } : { paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)" }}
     >
       {mini ? (
         // Folded: a slim bar, so the customer can browse the menu while still talking to Dot.
-        <div className="pointer-events-auto w-full max-w-sm flex items-center gap-2 ps-1.5 pe-1.5 py-1.5 bg-strong text-bg border-2 border-strong rounded-[2px] shadow-[0_4px_0_0_var(--accent)]">
+        <div className={cx(leaving ? "call-lift" : "call-drop", "pointer-events-auto w-full max-w-sm flex items-center gap-2 ps-1.5 pe-1.5 py-1.5 bg-strong text-bg border-2 border-strong rounded-[2px] shadow-[0_4px_0_0_var(--accent)]")}>
           <button type="button" onClick={() => setMini(false)} className="flex flex-1 min-w-0 items-center gap-2 text-start" aria-label={t("v.liveOpen")} data-call-expand>
             <CallTile size={34} />
             <span className="grid min-w-0">
@@ -460,45 +532,56 @@ export function CallView({
         <div
           role="dialog"
           aria-label={t("v.liveTitle")}
-          className="pointer-events-auto w-full max-w-sm bg-strong text-bg border-2 border-strong rounded-[2px] overflow-hidden shadow-[0_8px_0_0_var(--accent)]"
+          className={cx(leaving ? "call-close" : "call-open", "pointer-events-auto w-full max-w-sm bg-strong text-bg border-2 border-strong rounded-[2px] overflow-hidden shadow-[0_8px_0_0_var(--accent)]")}
         >
           {/* Time left, as a draining mustard bar. */}
           <div className="h-1.5 bg-bg/15" aria-hidden>
             <div className={cx("h-full transition-[width] duration-1000 ease-linear", low ? "bg-busy" : "bg-accent")} style={{ width: `${Math.round(frac * 100)}%` }} />
           </div>
 
-          <div className="flex items-center gap-3 px-3 pt-3">
-            <CallTile size={72} still={phase !== "live"} />
-            <div className="grid min-w-0 flex-1 gap-0.5">
-              <div className="flex items-baseline gap-2">
-                <span className="font-display text-xl leading-none">{t("as.name")}</span>
-                {phase === "live" ? <span className="live-pulse size-2 rounded-full bg-accent" aria-hidden /> : null}
-                <span className={cx("num ms-auto text-sm", low ? "text-accent" : "opacity-80")}>{phase === "live" ? fmt(left) : ""}</span>
-              </div>
-              <p className="text-sm opacity-80 min-h-5" aria-live="polite">{status}</p>
-            </div>
+          <div className="relative px-3 pt-2">
             <button
               type="button"
               onClick={() => setMini(true)}
               disabled={phase === "ended"}
               aria-label={t("v.liveMin")}
               data-call-mini-btn
-              className="self-start size-9 grid place-items-center rounded-[2px] hover:bg-bg/10 disabled:opacity-0"
+              className="call-press absolute end-2 top-2 z-10 size-9 grid place-items-center rounded-[2px] hover:bg-bg/10 disabled:opacity-0"
             >
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M6 9l6 6 6-6" />
               </svg>
             </button>
+            {/* The stage: a soft mustard orb breathes behind Dot's tile and swells with Dot's voice;
+                a thin ring answers the customer's voice. */}
+            <div className={cx("call-stage relative mx-auto grid place-items-center h-36 w-36", phase !== "live" && "call-stage-still")} aria-hidden>
+              <span className="call-orb absolute inset-5" />
+              <span className="call-ring absolute inset-3" />
+              <CallTile size={64} still={phase !== "live"} />
+            </div>
+            <div className="grid justify-items-center gap-0.5 text-center">
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-xl leading-none">{t("as.name")}</span>
+                {phase === "live" ? <span className={cx("num text-sm", low ? "text-accent" : "opacity-80")}>{fmt(left)}</span> : null}
+              </div>
+              <p key={status} className="call-fade text-sm opacity-80 min-h-5" aria-live="polite">
+                {status}
+              </p>
+            </div>
           </div>
 
           {/* What's being said, newest last. */}
-          <div className="px-3 pt-3 grid gap-1.5 min-h-16">
+          <div className="px-3 pt-2 grid gap-1.5 min-h-16 text-center">
             {message ? <p className="font-semibold text-accent">{message}</p> : null}
-            {them ? <p className="font-semibold leading-snug line-clamp-3" dir="auto">{them}</p> : null}
+            {them ? (
+              <p key={turn} className="call-cap font-semibold leading-snug line-clamp-3" dir="auto">
+                {them}
+              </p>
+            ) : null}
             {you ? <p className="text-sm opacity-70 line-clamp-2" dir="auto">“{you}”</p> : null}
           </div>
 
-          {lines.length ? (
+          {lines.length || booking ? (
             <div className="px-3 pt-3">
               <p className="text-xs opacity-70 mb-1.5">{t("v.liveCart")}</p>
               <ul className="flex flex-wrap gap-1.5" data-call-cart>
@@ -517,6 +600,11 @@ export function CallView({
                     </li>
                   );
                 })}
+                {booking ? (
+                  <li className="call-chip text-sm px-2 py-1 rounded-[2px] border-2 border-dashed border-accent text-bg" data-call-booking>
+                    {booking}
+                  </li>
+                ) : null}
               </ul>
             </div>
           ) : null}
@@ -549,7 +637,7 @@ export function CallView({
                   data-call-mute
                   disabled={phase !== "live"}
                   className={cx(
-                    "size-12 shrink-0 grid place-items-center rounded-[2px] border-2 disabled:opacity-40",
+                    "call-press size-12 shrink-0 grid place-items-center rounded-[2px] border-2 disabled:opacity-40",
                     muted ? "bg-bg text-strong border-bg" : "border-bg/40 hover:bg-bg/10",
                   )}
                 >
@@ -558,7 +646,7 @@ export function CallView({
                 <HangUp onClick={close} label={t("v.liveEnd")} />
               </>
             )}
-            <Button variant="accent" className="ms-auto h-12" disabled={!ready} onClick={onReview}>
+            <Button variant="accent" className="call-press ms-auto h-12" disabled={!ready} onClick={onReview}>
               {t("c.reviewOrder")}
             </Button>
           </div>
@@ -595,7 +683,7 @@ function HangUp({ onClick, label, small }: { onClick: () => void; label: string;
       onClick={onClick}
       aria-label={label}
       data-call-hangup
-      className={cx("shrink-0 grid place-items-center rounded-[2px] bg-busy text-white hover:opacity-90", small ? "size-10" : "size-12")}
+      className={cx("call-press shrink-0 grid place-items-center rounded-[2px] bg-busy text-white hover:opacity-90", small ? "size-10" : "size-12")}
     >
       <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
         <path d="M12 9c-3.6 0-6.9 1.1-9.3 3-.5.4-.6 1.1-.3 1.6l1.6 2.4c.3.5 1 .7 1.5.4l2.6-1.3c.4-.2.7-.7.6-1.2l-.3-1.8c1.1-.4 2.3-.6 3.6-.6s2.5.2 3.6.6l-.3 1.8c-.1.5.2 1 .6 1.2l2.6 1.3c.5.3 1.2.1 1.5-.4l1.6-2.4c.3-.5.2-1.2-.3-1.6C18.9 10.1 15.6 9 12 9z" />

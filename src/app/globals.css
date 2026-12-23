@@ -228,4 +228,61 @@ input[type="number"] { -moz-appearance: textfield; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dot-typing i { animation: none; opacity: 0.7; }
+/* Call card motion. Opening: Dot's dot grows into the card. Hang-up: the card folds back into the dot.
+   The dot sits at the stage centre, about 88px down the card. */
+@keyframes call-open {
+  from { clip-path: circle(22px at 50% 88px); transform: translateY(18px); }
+  60% { transform: translateY(-3px); }
+  to { clip-path: circle(140% at 50% 88px); transform: none; }
+}
+@keyframes call-close {
+  from { clip-path: circle(140% at 50% 88px); opacity: 1; }
+  75% { clip-path: circle(22px at 50% 88px); opacity: 1; transform: none; }
+  to { clip-path: circle(0 at 50% 88px); opacity: 0; transform: translateY(10px); }
+}
+.call-open { animation: call-open 0.62s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.call-close { animation: call-close 0.32s cubic-bezier(0.55, 0, 0.75, 0.2) both; }
+@keyframes call-drop { from { transform: translateY(-120%); opacity: 0; } 70% { transform: translateY(4px); opacity: 1; } to { transform: none; } }
+@keyframes call-lift { to { transform: translateY(-120%); opacity: 0; } }
+.call-drop { animation: call-drop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.call-lift { animation: call-lift 0.3s ease-in both; }
+
+/* The orb: a soft mustard blob that breathes and morphs on its own, swelling with Dot's voice.
+   The ring answers the customer's voice. Transforms and opacity only. */
+@keyframes orb-morph {
+  0%, 100% { border-radius: 48% 52% 46% 54% / 52% 46% 54% 48%; rotate: 0deg; }
+  33% { border-radius: 56% 44% 52% 48% / 44% 56% 46% 54%; }
+  66% { border-radius: 44% 56% 48% 52% / 56% 44% 52% 48%; rotate: 120deg; }
+}
+@keyframes orb-breathe { 0%, 100% { opacity: 0.34; } 50% { opacity: 0.5; } }
+.call-orb {
+  background: radial-gradient(circle at 40% 35%, var(--accent), color-mix(in srgb, var(--accent) 40%, transparent) 70%);
+  filter: blur(6px);
+  transform: scale(calc(0.9 + var(--dot, 0) * 0.55));
+  transition: transform 0.12s linear;
+  animation: orb-morph 7s ease-in-out infinite, orb-breathe 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+.call-ring {
+  border: 2px solid color-mix(in srgb, var(--bg) 55%, transparent);
+  border-radius: 50%;
+  transform: scale(calc(0.86 + var(--you, 0) * 0.4));
+  opacity: calc(0.15 + var(--you, 0) * 0.85);
+  transition: transform 0.1s linear, opacity 0.1s linear;
+}
+.call-stage-still .call-orb { animation-play-state: paused; transform: scale(0.85); opacity: 0.3; }
+.call-stage-still .call-ring { opacity: 0.12; transform: scale(0.86); }
+
+@keyframes call-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.call-fade { animation: call-fade 0.28s ease-out both; }
+@keyframes call-cap { from { opacity: 0; transform: translateY(8px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+.call-cap { animation: call-cap 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.call-press { transition: transform 0.12s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.call-press:active:not(:disabled) { transform: scale(0.92); }
+
+@media (prefers-reduced-motion: reduce) {
+  .call-open, .call-close, .call-drop, .call-lift, .call-fade, .call-cap { animation: none; }
+  .call-orb { animation: none; transform: scale(0.9); transition: none; }
+  .call-ring { transform: scale(0.86); transition: none; }
+  .call-press:active:not(:disabled) { transform: none; }
 }
