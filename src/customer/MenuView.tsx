@@ -10,6 +10,7 @@ import { Button, Card, Empty, Field, Input, Pill, SearchInput, Sheet, Textarea, 
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { addMyOrder, getFavorites, getIdentity, getLastOrder, getMyOrders, setIdentity, setLastOrder, setQrPlace, toggleFavorite, subscribeSaved, type QrPlace } from "./local";
 import { NotifyButton } from "@/components/NotifyButton";
+import { VoiceOrder, markVoiceSent } from "./VoiceOrder";
 
 const NO_FAVS: string[] = [];
 
@@ -207,6 +208,25 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
         </div>
       ) : null}
 
+      <VoiceOrder
+        catalog={catalog}
+        token={token}
+        raised={cartCount > 0}
+        onPick={(it) => setPicking(it)}
+        onReview={() => setReviewing(true)}
+        onAddLines={(lines) =>
+          setCart((c) => {
+            const next = c.slice();
+            for (const l of lines) {
+              const i = next.findIndex((x) => x.key === l.key);
+              if (i >= 0) next[i] = { ...next[i], qty: Math.min(50, next[i].qty + l.qty) };
+              else next.push(l);
+            }
+            return next;
+          })
+        }
+      />
+
       <OptionSheet item={picking} onClose={() => setPicking(null)} onAdd={(opts, note) => { if (picking) add(picking, opts, note); setPicking(null); }} />
 
       <CheckoutSheet
@@ -219,6 +239,7 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
         station={mine?.station ?? null}
         total={cartTotal}
         onSent={(code, orderId) => {
+          markVoiceSent(orderId);
           setCart([]);
           setReviewing(false);
           setSent({ code, orderId });

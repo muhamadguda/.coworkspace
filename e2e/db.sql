@@ -1431,4 +1431,106 @@ begin
   raise notice 'vip tests: all passed';
 end $vip$;
 
+-- Voice ordering: off by default, server secret, limits, quota, pause, cost per order, owner-only summary.
+do $voice$
+declare r jsonb; v_id uuid; ok boolean; tok text := 'e2e-voice-secret'; ord uuid; uid uuid; i int;
+begin
+  perform set_config('role', 'postgres', true);
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  update app_secrets set push_secret = tok where id = 1;
+  assert (select not voice_enabled from settings where id = 1), 'voice is off by default';
+  delete from voice_log;
+
+  perform set_config('role', 'anon', true);
+  assert (voice_status()->>'on')::boolean = false, 'no mic while off';
+  assert voice_gate(tok, 'menu', 'ip1', null, null)->>'reason' = 'off', 'gate closed while off';
+  begin perform voice_gate('wrong', 'menu', 'ip1', null, null); ok := false; exception when others then ok := sqlerrm = 'forbidden'; end;
+  assert ok, 'gate needs the server secret';
+  begin perform voice_done('wrong', gen_random_uuid(), '{}'); ok := false; exception when others then ok := sqlerrm = 'forbidden'; end;
+  assert ok, 'done needs the server secret';
+
+  perform set_config('role', 'postgres', true);
+  update settings set voice_enabled = true, voice_rpm = 10, voice_rpd = 500, voice_cap_usd = 1, voice_paused_until = null where id = 1;
+  update menu_items set aliases = 'شاي, tea' where id = (select id from menu_items where active and archived_at is null limit 1);
+  perform set_config('role', 'anon', true);
+  assert (voice_status()->>'on')::boolean, 'mic shows when on';
+  r := voice_gate(tok, 'menu', 'ip1', '01011112222', null);
+  assert (r->>'ok')::boolean and r ? 'faq' and jsonb_typeof(r->'aliases') = 'object' and r->'aliases' <> '{}'::jsonb, format('gate opens with FAQ and spoken names: %s', r);
+  v_id := (r->>'id')::uuid;
+  perform voice_done(tok, v_id, jsonb_build_object('outcome', 'ok', 'intent', 'order', 'transcript', 'اتنين شاي', 'cost_usd', 0.002, 'tokens_in', 3000, 'tokens_out', 100));
+  perform voice_done(tok, v_id, '{"outcome": "error"}');
+  perform set_config('role', 'postgres', true);
+  assert (select outcome = 'ok' and cost_usd = 0.002 and transcript = 'اتنين شاي' from voice_log where id = v_id), 'log row filled once, not overwritten';
+
+  -- 10 an hour per phone, then the per-minute limit for everyone.
+  insert into voice_log (ip_hash, phone, outcome) select 'ipX', '01011112222', 'ok' from generate_series(1, 9);
+  perform set_config('role', 'anon', true);
+  assert voice_gate(tok, 'menu', 'ip2', '01011112222', null)->>'reason' = 'slow_down', 'per-phone limit';
+  assert voice_gate(tok, 'menu', 'ip3', null, null)->>'reason' = 'busy', 'per-minute limit';
+  perform set_config('role', 'postgres', true);
+  update voice_log set at = now() - interval '2 hours';
+
+  -- Three abuse flags in a day block that IP.
+  insert into voice_log (ip_hash, outcome, flag) select 'ipBad', 'ok', 'abuse' from generate_series(1, 3);
+  perform set_config('role', 'anon', true);
+  assert voice_gate(tok, 'menu', 'ipBad', null, null)->>'reason' = 'blocked', 'three abuse flags block the IP';
+  assert (voice_gate(tok, 'menu', 'ipGood', null, null)->>'ok')::boolean, 'other IPs still work';
+
+  -- Daily cost cap hides the mic; 0 means no cap.
+  perform set_config('role', 'postgres', true);
+  update voice_log set at = now() - interval '3 days';
+  insert into voice_log (ip_hash, outcome, cost_usd) values ('ipC', 'ok', 1.5);
+  perform set_config('role', 'anon', true);
+  assert voice_gate(tok, 'menu', 'ip4', null, null)->>'reason' = 'quota', 'daily cost cap';
+  assert (voice_status()->>'on')::boolean = false, 'mic hides at the cap';
+  perform set_config('role', 'postgres', true);
+  update settings set voice_cap_usd = 0 where id = 1;
+  perform set_config('role', 'anon', true);
+  assert (voice_status()->>'on')::boolean, 'cap 0 = no cap';
+
+  -- Free daily request quota.
+  perform set_config('role', 'postgres', true);
+  update voice_log set at = now() - interval '3 days';
+  update settings set voice_rpd = 2 where id = 1;
+  insert into voice_log (ip_hash, outcome) values ('a', 'ok'), ('b', 'ok');
+  perform set_config('role', 'anon', true);
+  assert voice_gate(tok, 'menu', 'ip5', null, null)->>'reason' = 'quota', 'free daily quota';
+  perform set_config('role', 'postgres', true);
+  update settings set voice_rpd = 500 where id = 1;
+  update voice_log set at = now() - interval '3 days';
+
+  -- Three Google failures in 5 minutes pause voice for 10 minutes.
+  perform set_config('role', 'anon', true);
+  for i in 1..3 loop
+    r := voice_gate(tok, 'menu', 'ipF' || i, null, null);
+    perform voice_done(tok, (r->>'id')::uuid, '{"outcome": "google_quota"}');
+  end loop;
+  assert voice_gate(tok, 'menu', 'ip6', null, null)->>'reason' = 'paused', 'three Google failures pause voice';
+  perform set_config('role', 'postgres', true);
+  assert (select voice_paused_until > now() + interval '9 minutes' from settings where id = 1), 'paused for ten minutes';
+  update settings set voice_paused_until = null where id = 1;
+
+  -- A sent order links back to the attempt that drafted it.
+  select id into ord from orders order by created_at desc limit 1;
+  perform set_config('role', 'anon', true);
+  r := voice_gate(tok, 'menu', 'ip7', null, null);
+  perform voice_done(tok, (r->>'id')::uuid, '{"outcome": "ok", "cost_usd": 0.003}');
+  perform voice_mark_sent((r->>'id')::uuid, ord);
+  perform voice_mark_sent((r->>'id')::uuid, gen_random_uuid());
+  perform set_config('role', 'postgres', true);
+  assert (select order_id = ord from voice_log where id = (r->>'id')::uuid), 'order linked once';
+
+  -- Only the owner reads the summary.
+  perform set_config('request.jwt.claims', '{"role": "anon"}', true);
+  perform set_config('role', 'anon', true);
+  begin perform owner_voice_summary(); ok := false; exception when others then ok := true; end;
+  assert ok, 'summary is owner-only';
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  r := owner_voice_summary();
+  assert (r->>'sent_orders')::int >= 1 and r ? 'cost_per_order_usd' and r ? 'quota_used', format('owner summary: %s', r);
+  perform set_config('role', 'postgres', true);
+  raise notice 'voice tests: all passed';
+end $voice$;
+
 rollback;
