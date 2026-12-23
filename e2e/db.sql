@@ -942,4 +942,54 @@ begin
   raise notice 'money tests: all passed';
 end $money$;
 
+-- Rooms and bookings: no booking over a running room; a booking starts a room only while it waits.
+do $rooms$
+declare uid uuid; room uuid; mode uuid; c1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); s1 uuid := gen_random_uuid(); s2 uuid := gen_random_uuid();
+  k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); k3 uuid := gen_random_uuid(); ok boolean; walk uuid := gen_random_uuid();
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id into room from places p where kind = 'room' and active and not exists (select 1 from room_sessions s where s.place_id = p.id and s.status = 'active')
+    and not exists (select 1 from bookings b where b.place_id = p.id and b.status in ('confirmed', 'started')) order by sort limit 1;
+  select id into mode from room_modes where active and place_scope <> 'area' order by sort limit 1;
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01078880001')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01078880002')));
+
+  -- Walk-in fixed session until +2h: no booking at +1h, fine at +3h.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s1, 'place_id', room, 'customer_id', c1,
+    'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'fixed', 'planned_end', now() + interval '2 hours', 'segment_id', gen_random_uuid())));
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k1, 'customer_id', c2, 'place_id', room,
+      'mode_id', mode, 'starts_at', now() + interval '1 hour', 'duration_minutes', 60)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'slot_taken'; end;
+  assert ok, 'no booking over a running walk-in room';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k2, 'customer_id', c2, 'place_id', room,
+    'mode_id', mode, 'starts_at', now() + interval '3 hours', 'duration_minutes', 60)));
+  assert (select status from bookings where id = k2) = 'confirmed', 'after the planned end is free';
+
+  -- A cancelled booking can't start the room.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object('session_id', s1, 'billed_minutes', 60, 'room_fee', 0,
+    'split_mode', 'booker', 'shares', '[]'::jsonb)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_decide', 'payload', jsonb_build_object('booking_id', k2, 'status', 'cancelled')));
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', room, 'customer_id', c2,
+      'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid(), 'booking_id', k2)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'booking_not_startable'; end;
+  assert ok, 'a cancelled booking cannot start the room';
+
+  -- A started booking still holds its slot while the room runs.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k3, 'customer_id', c2, 'place_id', room,
+    'mode_id', mode, 'starts_at', now(), 'duration_minutes', 120)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s2, 'place_id', room, 'customer_id', c2,
+    'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid(), 'booking_id', k3)));
+  assert (select status from bookings where id = k3) = 'started', 'booking started';
+  perform set_config('role', 'postgres', true);
+  assert public.booking_overlaps(room, now() + interval '90 minutes', 60, null), 'started booking still holds its slot';
+  assert not public.booking_overlaps(room, now() + interval '3 hours', 60, null), 'after it, free (open room only blocks the next hour)';
+  raise notice 'room and booking tests: all passed';
+end $rooms$;
+
 rollback;
