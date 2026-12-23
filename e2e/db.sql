@@ -753,4 +753,68 @@ begin
   raise notice 'code gap tests: all passed';
 end $gaps$;
 
+-- Deleting menu items: unused ones go for good, sold ones are archived so old bills keep them.
+do $del$
+declare uid uuid; cat uuid; a uuid; b uuid; cust uuid := gen_random_uuid(); plan uuid := gen_random_uuid(); bill uuid; menu uuid; r jsonb; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id into cat from menu_categories where active order by sort limit 1;
+  insert into menu_items (category_id, name_ar, name_en, price) values (cat, 'تجربة', 'Never sold', 10) returning id into a;
+  insert into menu_items (category_id, name_ar, name_en, price) values (cat, 'مباع', 'Sold once', 20) returning id into b;
+  insert into custom_menus (name_ar, name_en) values ('قائمة', 'Delete test menu') returning id into menu;
+  insert into custom_menu_items (menu_id, menu_item_id) values (menu, a), (menu, b);
+
+  -- Never sold: removed for good, with its custom-menu link.
+  r := delete_menu_item(a);
+  assert r->>'mode' = 'deleted', format('unused item is deleted: %s', r);
+  assert not exists (select 1 from menu_items where id = a), 'unused item row is gone';
+  assert not exists (select 1 from custom_menu_items where menu_item_id = a), 'its custom-menu link is gone';
+  r := delete_menu_item(a);
+  assert r->>'error' = 'not_found', 'deleting twice says not found';
+
+  -- Sold on a bill: archived, the bill line keeps pointing at it.
+  insert into bundle_plans (id, name_ar, name_en, hours, price, valid_days) values (plan, 'باقة', 'Delete test pack', 1, 1, 30);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01044440001')));
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', gen_random_uuid(), 'plan_id', plan, 'customer_id', cust, 'bill_id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
+  bill := (r->>'bill_id')::uuid;
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(), 'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', b, 'qty', 1, 'options', '[]'::jsonb)))));
+  r := delete_menu_item(b);
+  assert r->>'mode' = 'archived', format('sold item is archived: %s', r);
+  assert (select archived_at is not null and not active and not available and not track_stock from menu_items where id = b), 'archived item is hidden and not counted';
+  assert exists (select 1 from order_items where menu_item_id = b), 'old bill line still has the item';
+  assert not exists (select 1 from custom_menu_items where menu_item_id = b), 'archived item leaves custom menus';
+  r := delete_menu_item(b);
+  assert r->>'error' = 'not_found', 'an archived item cannot be deleted again';
+  begin
+    update menu_items set active = true where id = b;
+    ok := false;
+  exception when check_violation then ok := true; end;
+  assert ok, 'an archived item cannot be shown again';
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(), 'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', b, 'qty', 1, 'options', '[]'::jsonb)))));
+    ok := false;
+  exception when others then ok := true; end;
+  assert ok, 'an archived item cannot be ordered';
+
+  -- Stock-counted only, never sold: also archived, so the stock log keeps it.
+  insert into menu_items (category_id, name_ar, name_en, price) values (cat, 'مخزن', 'Counted only', 5) returning id into a;
+  update menu_items set track_stock = true where id = a;
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', a, 'reason', 'restock', 'qty', 3)));
+  r := delete_menu_item(a);
+  assert r->>'mode' = 'archived', format('stock-logged item is archived: %s', r);
+
+  -- Only the owner.
+  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  begin
+    perform delete_menu_item(b);
+    ok := false;
+  exception when others then ok := sqlerrm = 'not_owner'; end;
+  assert ok, 'non-owner cannot delete';
+  perform set_config('role', 'postgres', true);
+  assert not has_function_privilege('anon', 'public.delete_menu_item(uuid)', 'execute'), 'anon cannot delete items';
+  raise notice 'menu delete tests: all passed';
+end $del$;
+
 rollback;
