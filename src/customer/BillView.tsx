@@ -8,8 +8,9 @@ import { wifiQrText } from "@/lib/dotqr";
 import { DotQR } from "@/components/DotQR";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { isOpenBooking } from "@/lib/pricing";
-import type { ChosenOption, OrderStatus } from "@/lib/types";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Toggle, useToast } from "@/components/ui";
+import type { ChosenOption, OptionGroup, OrderStatus } from "@/lib/types";
+import { ChoicePicker, selList, selOf } from "@/components/ChoicePicker";
+import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Sheet, Toggle, useToast } from "@/components/ui";
 import { getIdentity, setIdentity } from "./local";
 
 type BillData = {
@@ -21,7 +22,7 @@ type BillData = {
     opened_at: string;
     room_fee_share: number;
     place: { kind: "room" | "table" | "area"; name_ar: string; name_en: string } | null;
-    orders: { id: string; status: OrderStatus; created_at: string; items: { name_ar: string; name_en: string; qty: number; unit_price: number; options: ChosenOption[] }[] }[];
+    orders: { id: string; status: OrderStatus; created_at: string; items: { id?: string; name_ar: string; name_en: string; qty: number; unit_price: number; options: ChosenOption[]; groups?: OptionGroup[] }[] }[];
     session: null | {
       id: string; kind: "open" | "fixed"; planned_end: string | null; status: "active" | "ended"; started_at: string; ended_at: string | null; room_fee: number | null; is_booker: boolean; members: number;
       segments: { mode_id: string; rate: number; started_at: string; ended_at: string | null; name_ar: string; name_en: string }[];
@@ -47,6 +48,8 @@ export function BillView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  // A line whose choices (sugar, spicy...) the customer is changing, until the order is served.
+  const [choosing, setChoosing] = useState<{ id: string; name: string; groups: OptionGroup[]; sel: Record<string, string> } | null>(null);
 
   const load = useCallback(async (p: string, c: string, quiet = false) => {
     if (!quiet) setBusy(true);
@@ -83,6 +86,18 @@ export function BillView() {
       clearInterval(poll);
     };
   }, [data, load]);
+
+  async function saveChoices() {
+    if (!data || !choosing) return;
+    try {
+      await rpc("customer_edit_item", { p_phone: data.customer.phone, p_code: data.customer.code, p_item_id: choosing.id, p_options: selList(choosing.groups, choosing.sel) });
+      setChoosing(null);
+      await load(data.customer.phone, data.customer.code, true);
+    } catch (e) {
+      setChoosing(null);
+      setError(errText(isNetworkError(e) ? "network" : errorCode(e)));
+    }
+  }
 
   async function cancelBooking(id: string) {
     if (!data) return;
@@ -190,7 +205,15 @@ export function BillView() {
                       <span className="num">{i.qty}×</span> {lang === "ar" ? i.name_ar : i.name_en}
                       {i.options.length ? <span className="text-muted"> · {i.options.map((x) => (lang === "ar" ? x.choice_ar : x.choice_en)).join(" · ")}</span> : null}
                     </span>
-                    <span className="num">{money(i.qty * i.unit_price)}</span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="num">{money(i.qty * i.unit_price)}</span>
+                      {i.id && i.groups?.length && (o.status === "new" || o.status === "accepted") ? (
+                        <button type="button" data-change-item={i.id} className="text-xs font-semibold underline text-muted"
+                          onClick={() => setChoosing({ id: i.id!, name: lang === "ar" ? i.name_ar : i.name_en, groups: i.groups!, sel: selOf(i.options) })}>
+                          {t("c.changeChoices")}
+                        </button>
+                      ) : null}
+                    </span>
                   </div>
                 ))}
               </li>
@@ -293,6 +316,11 @@ export function BillView() {
       <OffersToggle phone={data.customer.phone} code={data.customer.code} initial={!!data.offers_opt_in} />
       {data.review_url ? (
         <a href={data.review_url} target="_blank" rel="noreferrer" className="justify-self-center text-sm font-semibold underline underline-offset-4">★ {t("c.reviewUs")}</a>
+      ) : null}
+      {choosing ? (
+        <Sheet open onClose={() => setChoosing(null)} title={choosing.name} footer={<Button variant="primary" onClick={() => void saveChoices()}>{t("common.save")}</Button>}>
+          <ChoicePicker groups={choosing.groups} sel={choosing.sel} onChange={(sel) => setChoosing({ ...choosing, sel })} n={n} />
+        </Sheet>
       ) : null}
     </div>
   );

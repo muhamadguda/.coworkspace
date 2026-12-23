@@ -151,3 +151,37 @@ test("on a phone, the pad's category tabs show, and one item cancels on its own 
   await list.locator("summary").click();
   await expect(list).toContainText("extra");
 });
+
+test("cancel 1 of 3 teas with a reason, then change the sugar before serving", async ({ page }) => {
+  const phone = "018" + String(Date.now()).slice(-8);
+  const owner = sql(`select user_id from staff_profiles where phone = '01000000001'`);
+  const asOwner = `select set_config('request.jwt.claims', json_build_object('sub', '${owner}', 'role', 'authenticated')::text, false);`;
+  const cust = crypto.randomUUID();
+  const bill = crypto.randomUUID();
+  const item = crypto.randomUUID();
+  const tea = sql(`select id from menu_items where name_en = 'Tea'`);
+  const [grp, first, second] = sql(`select options->0->>'id' || '|' || (options->0->'choices'->0->>'id') || '|' || (options->0->'choices'->1->>'id') from menu_items where id = '${tea}'`).split("|");
+  const op = (type: string, payload: object) => `${asOwner} select public.staff_op9('${JSON.stringify({ id: crypto.randomUUID(), type, payload })}'::jsonb);`;
+  sql(op("ensure_customer", { id: cust, phone }));
+  sql(op("open_bill", { id: bill, customer_id: cust }));
+  sql(op("staff_order", { bill_id: bill, order_id: crypto.randomUUID(), items: [{ id: item, menu_item_id: tea, qty: 3, options: [{ group_id: grp, choice_id: first }] }] }));
+
+  await signIn(page);
+  const card = page.locator(`[data-bill="${bill}"]`);
+  const line = card.locator(`[data-item="${item}"]`);
+  await expect(line).toContainText("3×");
+  await card.locator(`[data-cancel-item="${item}"]`).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.locator("#cancel-qty")).toHaveText("1");
+  await sheet.locator("#void-reason").fill("extra");
+  await sheet.getByRole("button", { name: "Cancel 1 of 3" }).click();
+  await expect(line).toContainText("2×");
+  await expect(card.locator("[data-cancelled-list] summary")).toHaveText("Cancelled (1)");
+
+  await line.getByRole("button", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog");
+  await edit.locator(`[data-choice="${grp}:${second}"]`).click();
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => sql(`select options->0->>'choice_id' from order_items where id = '${item}'`)).toBe(second);
+  await expect.poll(() => sql(`select qty from order_items where id = '${item}'`)).toBe("2");
+});

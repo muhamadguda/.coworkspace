@@ -1132,4 +1132,74 @@ begin
   raise notice 'cancellation tests: all passed';
 end $cx$;
 
+-- Partial cancel and changing choices.
+do $pc$
+declare uid uuid; c1 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); o1 uuid := gen_random_uuid(); i1 uuid := gen_random_uuid(); i2 uuid := gen_random_uuid();
+  v1 uuid := gen_random_uuid(); tea uuid; grp text; ch1 text; ch2 text; op jsonb; r jsonb; ok boolean; code text;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id, options->0->>'id', options->0->'choices'->0->>'id', options->0->'choices'->1->>'id' into tea, grp, ch1, ch2
+    from menu_items where active and available and jsonb_array_length(options) > 0 and jsonb_array_length(options->0->'choices') > 1 order by sort limit 1;
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990021')));
+  code := r->>'code';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
+    'items', jsonb_build_array(jsonb_build_object('id', i1, 'menu_item_id', tea, 'qty', 3, 'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch1)))))));
+
+  -- 1 of 3: the line keeps 2, a removed line of 1 holds the reason; a replay does nothing more.
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', '')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'reason_required'; end;
+  assert ok, 'partial cancel needs a reason';
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 4, 'reason', 'x')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'bad_qty'; end;
+  assert ok, 'cannot cancel more than the line has';
+  op := jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', 'extra', 'void_id', v1));
+  perform staff_op9(op);
+  r := staff_op9(op);
+  assert coalesce((r->>'duplicate')::boolean, false), 'replayed partial cancel is a no-op';
+  assert (select qty from order_items where id = i1) = 2 and (select voided_at from order_items where id = i1) is null, 'line keeps the rest';
+  assert (select qty from order_items where id = v1 and voided_at is not null and void_reason = 'extra' and menu_item_id = tea
+          and unit_price = (select unit_price from order_items where id = i1)) = 1, 'removed line holds the cancelled one at the same price';
+  assert exists (select 1 from jsonb_array_elements(staff_cancellations(null, null)->'rows') x where x->>'item_id' = v1::text and (x->>'qty')::int = 1), 'listed in cancellations';
+
+  -- Choices change until served, by staff and by the customer; never to a choice not on the menu.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
+    'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch2)))));
+  assert (select options->0->>'choice_id' from order_items where id = i1) = ch2, 'staff changed the choice';
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
+      'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', 'nope')))));
+    ok := false;
+  exception when others then ok := sqlerrm = 'bad_option'; end;
+  assert ok, 'unknown choice refused';
+  perform set_config('role', 'anon', true);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  r := customer_edit_item('01079990021', code, i1, jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch1)));
+  assert (r->>'ok')::boolean, format('customer changed their choice: %s', r);
+  r := customer_edit_item('01079990021', '000000', i1, jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch2)));
+  assert r->>'error' = 'customer_not_found', 'wrong code changes nothing';
+  perform set_config('role', 'postgres', true);
+  assert (select options->0->>'choice_id' from order_items where id = i1) = ch1, 'customer''s choice kept';
+  assert exists (select 1 from jsonb_array_elements(customer_bill('01079990021', code)->'bill'->'orders'->0->'items') x
+                 where x->>'id' = i1::text and jsonb_array_length(x->'groups') > 0), 'bill gives item ids and choice groups';
+
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'serve_order', 'payload', jsonb_build_object('order_id', o1)));
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
+      'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch2)))));
+    ok := false;
+  exception when others then ok := sqlerrm = 'order_already_served'; end;
+  assert ok, 'served order keeps its choices';
+  perform set_config('role', 'postgres', true);
+  raise notice 'partial cancel and choice tests: all passed';
+end $pc$;
+
 rollback;

@@ -4,13 +4,14 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Bill } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, Segmented, Sheet, cx } from "@/components/ui";
-import { billItemsTotal, bundleOfItem, billRoomAmount, customerById, itemsOf, openBillOfCustomer, ordersOfBill, placeById } from "../derive";
+import { billItemsTotal, billRoomAmount, customerById, itemsOf, openBillOfCustomer, ordersOfBill, placeById } from "../derive";
 import { dispatch } from "../store";
 import { useNow, useSnap } from "../hooks";
 import { printBill } from "../receipts";
 import { OrderPad } from "./OrderPad";
 import { CheckoutSheet } from "./CheckoutSheet";
 import { CustomerPicker } from "./CustomerPicker";
+import { ItemCancelSheet, ItemEditSheet } from "./ItemSheets";
 
 export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   const { t, n, money, time, lang } = useI18n();
@@ -23,8 +24,6 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
-  const editingBundle = editing ? !!bundleOfItem(snap, editing) : false;
-  const [editQty, setEditQty] = useState("1");
   const [handover, setHandover] = useState(false);
   const cust = customerById(snap, bill.customer_id);
   const place = placeById(snap, bill.place_id);
@@ -75,10 +74,10 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
                       <span className="num">{money(i.qty * i.unit_price)}</span>
                       {o.status === "accepted" || o.status === "served" ? (
                         <>
-                          <button type="button" className="text-xs font-semibold underline text-muted" onClick={() => { setEditing(i.id); setEditQty(String(i.qty)); setReason(""); }}>
+                          <button type="button" className="text-xs font-semibold underline text-muted" onClick={() => setEditing(i.id)}>
                             {t("common.edit")}
                           </button>
-                          <button type="button" data-cancel-item={i.id} className="text-xs font-semibold underline text-busy" onClick={() => { setReason(""); setVoiding(i.id); }}>
+                          <button type="button" data-cancel-item={i.id} className="text-xs font-semibold underline text-busy" onClick={() => setVoiding(i.id)}>
                             {t("bl.cancelItem")}
                           </button>
                         </>
@@ -155,37 +154,7 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
 
       {pad ? <OrderPad billId={bill.id} customerId={bill.customer_id} placeId={bill.place_id} title={title} open={pad} onClose={() => setPad(false)} /> : null}
       {checkout ? <CheckoutSheet bill={bill} onClose={() => setCheckout(false)} /> : null}
-      {editing ? (
-        <Sheet
-          open
-          onClose={() => setEditing(null)}
-          title={t("bl.editItem")}
-          footer={
-            <>
-              <Button variant="danger" disabled={!reason.trim()} onClick={() => { if (!snap.order_items.find((x) => x.id === editing)?.voided_at) dispatch("edit_item", { item_id: editing, qty: 0, reason: reason.trim() }); setEditing(null); }}>
-                {t("bl.removeItem")}
-              </Button>
-              {editingBundle ? null : <Button
-                variant="primary"
-                disabled={!reason.trim() || !(Number(editQty) >= 1 && Number(editQty) <= 50)}
-                onClick={() => { dispatch("edit_item", { item_id: editing, qty: Number(editQty), reason: reason.trim() }); setEditing(null); }}
-              >
-                {t("common.save")}
-              </Button>}
-            </>
-          }
-        >
-          <p className="font-semibold">{(() => { const it = snap.order_items.find((x) => x.id === editing); return it ? (lang === "ar" ? it.name_ar : it.name_en) : ""; })()}</p>
-          {editingBundle ? <p className="text-sm text-muted">{t("bu.fixedQty")}</p> : (
-            <Field label={t("common.qty")}>
-              <Input id="edit-qty" numeric inputMode="numeric" value={editQty} onChange={(e) => setEditQty(e.target.value.replace(/\D/g, "").slice(0, 2))} />
-            </Field>
-          )}
-          <Field label={t("d.reason")}>
-            <Input id="edit-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
-          </Field>
-        </Sheet>
-      ) : null}
+      {editing ? <ItemEditSheet itemId={editing} onClose={() => setEditing(null)} /> : null}
       {handover && sess ? (
         <Sheet open onClose={() => setHandover(false)} title={t("bl.handover")}>
           <p className="text-sm text-muted">{t("bl.handoverHint")}</p>
@@ -203,31 +172,7 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
       ) : null}
       {moving ? <MoveSheet open={moving} onClose={() => setMoving(false)} billId={bill.id} currentPlace={bill.place_id} /> : null}
 
-      {voiding ? (
-        <Sheet
-          open
-          onClose={() => setVoiding(null)}
-          title={t("bl.cancelItemTitle")}
-          footer={
-            <Button
-              variant="danger"
-              disabled={!reason.trim()}
-              onClick={() => {
-                const it = snap.order_items.find((x) => x.id === voiding);
-                if (it && !it.voided_at) dispatch("edit_item", { item_id: it.id, qty: 0, reason: reason.trim() });
-                setVoiding(null);
-              }}
-            >
-              {t("bl.cancelItemTitle")}
-            </Button>
-          }
-        >
-          <p className="font-semibold">{(() => { const it = snap.order_items.find((x) => x.id === voiding); return it ? `${it.qty}× ${lang === "ar" ? it.name_ar : it.name_en}` : ""; })()}</p>
-          <Field label={t("o.cancelReason")}>
-            <Input id="void-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
-          </Field>
-        </Sheet>
-      ) : null}
+      {voiding ? <ItemCancelSheet itemId={voiding} onClose={() => setVoiding(null)} /> : null}
       <Sheet
         open={!!cancelling}
         onClose={() => setCancelling(null)}
