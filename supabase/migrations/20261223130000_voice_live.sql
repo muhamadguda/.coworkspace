@@ -33,10 +33,14 @@ begin
         and (ip_hash = p_ip_hash or (v_phone is not null and phone = v_phone))) >= 3 then
     return jsonb_build_object('ok', false, 'reason', 'blocked');
   end if;
-  if v_phone is not null and (select count(*) from public.voice_log where phone = v_phone and at > now() - interval '1 hour') >= 10 then
+  -- Same hourly limits as the chat change (20261223125000): model calls apart from free rule answers.
+  if v_phone is not null and (
+       (select count(*) from public.voice_log where phone = v_phone and at > now() - interval '1 hour' and path is distinct from 'bot') >= 15
+    or (select count(*) from public.voice_log where phone = v_phone and at > now() - interval '1 hour') >= 60) then
     return jsonb_build_object('ok', false, 'reason', 'slow_down');
   end if;
-  if (select count(*) from public.voice_log where ip_hash = p_ip_hash and at > now() - interval '1 hour') >= 20 then
+  if (select count(*) from public.voice_log where ip_hash = p_ip_hash and at > now() - interval '1 hour' and path is distinct from 'bot') >= 40
+     or (select count(*) from public.voice_log where ip_hash = p_ip_hash and at > now() - interval '1 hour') >= 200 then
     return jsonb_build_object('ok', false, 'reason', 'slow_down');
   end if;
   if p_kind = 'live' and (select count(*) from public.voice_log where kind = 'live' and at > now() - interval '1 hour'

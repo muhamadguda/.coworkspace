@@ -1462,8 +1462,8 @@ begin
   perform set_config('role', 'postgres', true);
   assert (select outcome = 'ok' and cost_usd = 0.002 and transcript = 'اتنين شاي' from voice_log where id = v_id), 'log row filled once, not overwritten';
 
-  -- 10 an hour per phone, then the per-minute limit for everyone.
-  insert into voice_log (ip_hash, phone, outcome) select 'ipX', '01011112222', 'ok' from generate_series(1, 9);
+  -- 15 model calls an hour per phone, then the per-minute limit for everyone.
+  insert into voice_log (ip_hash, phone, outcome) select 'ipX', '01011112222', 'ok' from generate_series(1, 14);
   perform set_config('role', 'anon', true);
   assert voice_gate(tok, 'menu', 'ip2', '01011112222', null)->>'reason' = 'slow_down', 'per-phone limit';
   assert voice_gate(tok, 'menu', 'ip3', null, null)->>'reason' = 'busy', 'per-minute limit';
