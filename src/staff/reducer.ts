@@ -4,6 +4,7 @@
 import { billTotals, businessDayAt, round2 } from "@/lib/billing";
 import { rateFor } from "@/lib/pricing";
 import type { Bill, ChosenOption, MenuItem, Order, OrderItem, Snapshot } from "@/lib/types";
+import { takeawayPhone } from "@/lib/takeaway";
 
 export type OpType =
   | "open_day"
@@ -12,6 +13,7 @@ export type OpType =
   | "ensure_customer"
   | "rename_customer"
   | "open_bill"
+  | "open_takeaway"
   | "start_session"
   | "change_mode"
   | "update_session"
@@ -132,6 +134,15 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
       const cid = resolveCustomer(s, p.customer_id);
       if (s.bills.some((b) => b.id === p.id) || openBillOf(s, cid)) return s;
       return { ...s, bills: [...s.bills, newBill(p.id, cid, p.place_id ?? null, p.session_id ?? null, at)] };
+    }
+    case "open_takeaway": {
+      // A bill with no phone: its own hidden customer row (see src/lib/takeaway.ts), named by the optional label.
+      if (s.bills.some((b) => b.id === p.id)) return s;
+      const label = String(p.label ?? "").trim().slice(0, 80);
+      const customers = s.customers.some((c) => c.id === p.customer_id)
+        ? s.customers
+        : [...s.customers, { id: p.customer_id, phone: takeawayPhone(p.customer_id), name: label, code: null, debt_limit: 0, outstanding: 0 }];
+      return { ...s, customers, bills: [...s.bills, newBill(p.id, p.customer_id, null, null, at)] };
     }
     case "start_session": {
       if (s.sessions.some((x) => x.id === p.id)) return s;
