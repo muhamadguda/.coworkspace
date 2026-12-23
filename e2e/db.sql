@@ -926,7 +926,8 @@ begin
   perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'close_day', 'at', now() - interval '1 minute', 'payload', jsonb_build_object('business_day', d, 'counted', 100)));
   perform set_config('role', 'postgres', true);
   assert public.business_day(now()) = d + 1, 'after an early close, now is the next business day';
-  assert public.business_day(now() - interval '1 hour') = d, 'before the close it is still the closed day';
+  -- (90 seconds back is between the open and the close; an hour back could cross the 5 AM rollover)
+  assert public.business_day(now() - interval '90 seconds') = d, 'before the close it is still the closed day';
   perform set_config('role', 'authenticated', true);
   perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cash_out', 'payload', jsonb_build_object('id', co, 'amount', 5, 'reason', 'ice')));
   assert (select business_day from cash_outs where id = co) = d + 1, 'cash after the close lands in the next day';
@@ -1328,7 +1329,7 @@ begin
   sid := public.create_auth_user('01000000077', 'vip-pass-123');
   insert into staff_profiles (user_id, phone, name, role) values (sid, '01000000077', 'VIP Staff', 'staff');
   update settings set vip_time_pct = 10, vip_fnb_pct = 20, staff_discount_max_percent = 0, staff_discount_max_amount = 0 where id = 1;
-  grant execute on function public.money(numeric) to authenticated; -- for the expected totals below (rolled back)
+  grant execute on function public.money(numeric), public.bill_vip_off(uuid) to authenticated; -- for the checks below (rolled back)
   select id, price into tea, v_price from menu_items where active and available and options = '[]'::jsonb and not track_stock and price > 5 order by sort limit 1;
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform set_config('role', 'authenticated', true);
