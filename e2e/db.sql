@@ -63,10 +63,10 @@ begin
   assert (select status from bills where id = bill) = 'closed', 'bill closed';
   assert (select count(*) from customer_bundles where customer_id = cust and source = 'loyalty') = 1, 'loyalty reward issued';
 
-  -- Reopen voids the payment instead of deleting it.
+  -- Reopen keeps the payment on its day (the next checkout only asks for the difference).
   r := owner_reopen_bill(bill, 'e2e');
   assert (select status from bills where id = bill) = 'open', 'reopened';
-  assert (select count(*) from payments where bill_id = bill and voided_at is not null) = 1, 'payment voided, kept';
+  assert (select count(*) from payments where bill_id = bill and voided_at is null) = 1, 'payment kept';
 
   -- Shared area: one timer per person, up to the seats.
   insert into places (id, kind, name_ar, name_en, capacity) values (area, 'area', 'مساحة', 'Area e2e', 1);
@@ -640,11 +640,9 @@ begin
   exception when others then ok := sqlerrm = 'op_other_user'; end;
   assert ok, 'another user''s queued op is refused';
   perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'by', uid, 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
-  begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'at', now() - interval '13 hours', 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
-    ok := false;
-  exception when others then ok := sqlerrm = 'op_too_old'; end;
-  assert ok, 'op over 12 hours old is refused';
+  -- Over 12 hours old: applied now (never dated back), not refused. See the money tests.
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'at', now() - interval '13 hours', 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
+  assert (r->>'ok')::boolean, 'op over 12 hours old is applied now';
 
   -- Owner override: wrong passwords are counted and stop after 8.
   for i in 1..8 loop
@@ -877,5 +875,71 @@ begin
   assert not has_function_privilege('anon', 'public.staff_menus_for(uuid, uuid)', 'execute'), 'anon cannot read a customer menu';
   raise notice 'order pad menu tests: all passed';
 end $pad$;
+
+-- Money fixes: a reopened bill keeps what was paid; a day closed early ends at its close; old offline work is applied now.
+do $money$
+declare uid uuid; item uuid; v_price numeric; cust uuid := gen_random_uuid(); bill uuid := gen_random_uuid(); oi uuid := gen_random_uuid();
+  oi2 uuid := gen_random_uuid(); r jsonb; d date; co uuid := gen_random_uuid(); co2 uuid := gen_random_uuid(); ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select m.id, m.price into item, v_price from menu_items m where m.active and m.public and m.available and m.options = '[]'::jsonb and m.price > 5
+    and not exists (select 1 from custom_menu_items ci where ci.menu_item_id = m.id) order by m.sort limit 1;
+
+  -- 1. Pay, reopen, add one more: only the new item is due, the first payment stays where it was.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01077770001')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', cust)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('id', oi, 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', v_price)), 'pay_later', 0)));
+  perform owner_reopen_bill(bill, 'forgot an item');
+  assert (select sum(amount) from payments where bill_id = bill and voided_at is null) = v_price, 'reopen keeps the payment';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('id', oi2, 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
+      'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', v_price * 2)), 'pay_later', 0)));
+    ok := false;
+  exception when others then ok := sqlerrm like 'payment_mismatch%'; end;
+  assert ok, 'the full amount again is refused: it was paid already';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', v_price)), 'pay_later', 0)));
+  assert (select status from bills where id = bill) = 'closed' and (select total from bills where id = bill) = v_price * 2, 'closed again at the new total';
+  assert (select total from bills where id = bill) = (select sum(amount) from payments where bill_id = bill and voided_at is null), 'nothing owed';
+
+  -- Reopen, remove an item: the excess goes back from the drawer.
+  perform owner_reopen_bill(bill, 'item never came');
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', oi2, 'qty', 0, 'reason', 'never came')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  assert (select status from bills where id = bill) = 'closed', 'closed with a refund';
+  assert exists (select 1 from cash_outs where reason like 'Refund%' and amount = v_price), 'refund logged as a cash out';
+
+  -- 2. Close today's cash early: later cash belongs to the next day, and that day can be started.
+  perform set_config('role', 'postgres', true);
+  d := public.business_day(now());
+  delete from cash_outs where business_day >= d; update payments set business_day = d - 7 where business_day >= d; delete from cash_days where business_day >= d;
+  perform set_config('role', 'authenticated', true);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'at', now() - interval '2 minutes', 'payload', jsonb_build_object('opening_float', 100)));
+  -- (one transaction here, so now() never moves: the close is dated a minute back)
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'close_day', 'at', now() - interval '1 minute', 'payload', jsonb_build_object('business_day', d, 'counted', 100)));
+  perform set_config('role', 'postgres', true);
+  assert public.business_day(now()) = d + 1, 'after an early close, now is the next business day';
+  assert public.business_day(now() - interval '1 hour') = d, 'before the close it is still the closed day';
+  perform set_config('role', 'authenticated', true);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cash_out', 'payload', jsonb_build_object('id', co, 'amount', 5, 'reason', 'ice')));
+  assert (select business_day from cash_outs where id = co) = d + 1, 'cash after the close lands in the next day';
+  assert (select expected_cash from cash_days where business_day = d) = 100, format('the closed day keeps its count: %s', (select expected_cash from cash_days where business_day = d));
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'payload', jsonb_build_object('opening_float', 100)));
+  assert (r->>'business_day')::date = d + 1 and exists (select 1 from cash_days where business_day = d + 1 and closed_at is null), 'the next day starts';
+
+  -- 4. Queued offline 13 hours ago: applied now, not thrown away.
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cash_out', 'at', now() - interval '13 hours', 'payload', jsonb_build_object('id', co2, 'amount', 7, 'reason', 'old')));
+  assert (select created_at from cash_outs where id = co2) > now() - interval '1 minute', 'old offline work is applied now';
+  perform set_config('role', 'postgres', true);
+  assert exists (select 1 from audit_log where action = 'late_op' and details->>'type' = 'cash_out' and (details->>'applied_now')::boolean), 'and logged as late';
+  raise notice 'money tests: all passed';
+end $money$;
 
 rollback;

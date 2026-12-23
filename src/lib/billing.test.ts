@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeRoomFee, splitEqual, billTotals, discountWithinCap, businessDay, bundleCredit, cairoInstant, happyNow, type HappyHour } from "./billing.ts";
+import { computeRoomFee, splitEqual, billTotals, discountWithinCap, businessDay, businessDayAt, bundleCredit, cairoInstant, happyNow, type HappyHour } from "./billing.ts";
 
 const S = { min_session_minutes: 60, billing_step_minutes: 15, grace_minutes: 10 };
 const t0 = "2026-11-03T16:00:00.000Z";
@@ -164,4 +164,15 @@ test("Cairo clock follows daylight saving", () => {
 test("bundle credit covers what the minutes cost after the happy hour", () => {
   const r = computeRoomFee({ ...one(at(90)), happy: { hours: [hh({})], placeKind: "room" } });
   assert.deepEqual(bundleCredit(r, 600, null), { minutes: 90, amount: 150 });
+});
+
+test("a day closed early ends at its close", () => {
+  // Nov 3 closed at 01:00 Cairo on Nov 4 (23:00Z Nov 3), before the 5am rollover.
+  const days = [{ business_day: "2026-11-03", closed_at: "2026-11-03T23:00:00Z" }];
+  assert.equal(businessDayAt("2026-11-03T22:30:00Z", 5, days), "2026-11-03");
+  assert.equal(businessDayAt("2026-11-04T00:00:00Z", 5, days), "2026-11-04");
+  assert.equal(businessDayAt("2026-11-04T04:00:00Z", 5, days), "2026-11-04");
+  assert.equal(businessDayAt("2026-11-04T00:00:00Z", 5, [null, { business_day: "2026-11-03", closed_at: null }]), "2026-11-03");
+  // Closed twice in one night.
+  assert.equal(businessDayAt("2026-11-04T01:00:00Z", 5, [...days, { business_day: "2026-11-04", closed_at: "2026-11-04T00:30:00Z" }]), "2026-11-05");
 });

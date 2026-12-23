@@ -1,4 +1,4 @@
-import { businessDay, computeRoomFee, round2 } from "@/lib/billing";
+import { businessDayAt, computeRoomFee, round2 } from "@/lib/billing";
 import type { Bill, Booking, Customer, CustomerBundle, Order, OrderItem, Place, Session, Snapshot } from "@/lib/types";
 import { matchesSearch, normalizeSearch } from "@/lib/search";
 import { itemsTotalFor } from "./reducer";
@@ -53,7 +53,10 @@ export function carriedFloat(s: Snapshot, day: string): number | null {
   return round2(prev.opening_float + cashIn - out);
 }
 
-export const currentBusinessDay = (s: Snapshot, now = new Date()) => businessDay(now, s.settings.day_rollover_hour);
+export const currentBusinessDay = (s: Snapshot, now = new Date()) => businessDayAt(now, s.settings.day_rollover_hour, [s.cash_day, s.last_cash_day]);
+
+/** Already paid on a bill that is still open (it was closed, then reopened). */
+export const paidOnBill = (s: Snapshot, billId: string) => round2(s.payments.filter((p) => p.bill_id === billId && !p.voided_at).reduce((a, p) => a + p.amount, 0));
 
 export function dayStats(s: Snapshot, day: string) {
   const pays = s.payments.filter((p) => p.business_day === day && !p.voided_at);
