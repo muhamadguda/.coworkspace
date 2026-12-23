@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import { round2 } from "@/lib/billing";
 import type { MenuItem } from "@/lib/types";
 import { Button, Input, Pill, SearchInput, Sheet, VipCrown, cx, useToast } from "@/components/ui";
+import { PadVoice, type PadAdd } from "./PadVoice";
 import { matchesSearch } from "@/lib/search";
 import { padItems, type BillMenu } from "@/lib/padMenu";
 import { fetchBillMenu } from "../padMenuCache";
@@ -63,6 +64,19 @@ export function OrderPad({ billId, customerId, placeId, title, open, onClose }: 
     setLines((ls) => (ls.some((l) => l.key === key) ? ls.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { key, menu_item_id: item.id, qty: 1, options, note: "", unit_price: item.price }]));
   }
 
+  function addLines(add: PadAdd[]) {
+    setLines((ls) => {
+      const next = ls.slice();
+      for (const a of add) {
+        const key = `${a.item.id}|${a.options.map((o) => o.choice_id).join(",")}`;
+        const i = next.findIndex((l) => l.key === key);
+        if (i >= 0) next[i] = { ...next[i], qty: Math.min(50, next[i].qty + a.qty) };
+        else next.push({ key, menu_item_id: a.item.id, qty: Math.min(50, a.qty), options: a.options, note: "", unit_price: a.item.price });
+      }
+      return next;
+    });
+  }
+
   function tap(item: MenuItem) {
     if (item.options.length) {
       setSel(Object.fromEntries(item.options.map((g) => [g.id, g.choices[0]?.id ?? ""])));
@@ -108,6 +122,7 @@ export function OrderPad({ billId, customerId, placeId, title, open, onClose }: 
       {menu === null ? <p className="text-sm text-muted">{t("o.customMenuOffline")}</p> : null}
       {loading ? <p className="text-sm text-muted">{t("common.loading")}</p> : null}
       <SearchInput id="order-pad-search" value={q} onChange={setQ} />
+      {!loading ? <PadVoice items={menuItems} onAdd={addLines} onPick={tap} /> : null}
       <div id="order-pad-cats" className={cx("flex gap-1.5 overflow-x-auto pb-1 shrink-0", searching && "hidden")}>
         {cats.map((c) => (
           <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cx("h-10 px-3 shrink-0 rounded-[2px] border-2 font-semibold text-sm", cat === c.id ? "bg-strong text-bg border-strong" : "bg-surface border-line")}>
