@@ -1669,7 +1669,9 @@ end $bhours$;
 -- The business day follows the till: a till started yesterday keeps yesterday until it's handed over.
 do $tills$
 declare nour uuid; simba uuid; third uuid; t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid(); t3 uuid := gen_random_uuid();
-  item uuid; sh uuid; sday date; d date := (now() at time zone 'Africa/Cairo')::date; r jsonb; ok boolean;
+  item uuid; sh uuid; sday date; r jsonb; ok boolean;
+  -- Today by the clock, after the rollover hour: between midnight and the rollover it is still yesterday.
+  d date := ((now() at time zone 'Africa/Cairo') - make_interval(hours => (select day_rollover_hour from settings where id = 1)))::date;
 begin
   perform set_config('role', 'postgres', true);
   delete from tills;
