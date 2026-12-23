@@ -8,6 +8,7 @@ import { isOpenBooking, modeFits, rateFor } from "@/lib/pricing";
 import type { Catalog } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, Segmented, Select, SectionTitle, Sheet, StatusDot, Textarea } from "@/components/ui";
 import { getIdentity, setIdentity } from "./local";
+import { bindDevice, codeFor } from "./devicePass";
 import { cairoDay, cairoToIso } from "@/lib/cairoTime";
 import { NotifyButton } from "@/components/NotifyButton";
 
@@ -28,7 +29,7 @@ export function BookView({ catalog }: { catalog: Catalog }) {
   const [name, setName] = useState(() => getIdentity().name);
   // A phone that already has an account needs its code, so nobody can book in someone else's name.
   const [code, setCode] = useState(() => getIdentity().code);
-  const [askCode, setAskCode] = useState(() => !!getIdentity().code);
+  const [askCode, setAskCode] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,8 +54,9 @@ export function BookView({ catalog }: { catalog: Catalog }) {
         p_group_size: group ? Number(group) : null,
         p_note: note.trim(),
       };
-      const sentCode = askCode && code.trim() ? code.trim() : null;
+      const sentCode = (await codeFor(phone, askCode ? code : null)) || null;
       const res = await rpcNewest<{ booking_id: string; customer_code: string | null }>("customer_book3", { ...args, p_code: sentCode }, "customer_book2", args);
+      bindDevice(phone, res.customer_code ?? sentCode);
       const prev = getIdentity();
       setIdentity({ phone: normalizePhone(phone), code: res.customer_code ?? sentCode ?? (prev.phone === normalizePhone(phone) ? prev.code : ""), name: name.trim() || prev.name });
       setDone({ code: res.customer_code, bookingId: res.booking_id });

@@ -8,6 +8,7 @@ import { isValidPhone, normalizePhone } from "@/lib/phone";
 import type { PublicEvent } from "@/lib/types";
 import { Button, Card, Empty, Field, Input, LangSwitch, Logo, Pill, Sheet, Textarea, Toggle, useToast } from "@/components/ui";
 import { getIdentity, setIdentity } from "./local";
+import { bindDevice, codeFor } from "./devicePass";
 import { EventsNotify } from "@/components/EventsNotify";
 
 const SIGNED = "dot.events.signed";
@@ -200,7 +201,7 @@ function SignUpSheet({ e, onClose, onDone }: { e: PublicEvent; onClose: () => vo
   const [offers, setOffers] = useState(false);
   // A phone that already has an account needs its code, so nobody can take seats in someone else's name.
   const [code, setCode] = useState(me.code);
-  const [askCode, setAskCode] = useState(!!me.code);
+  const [askCode, setAskCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const max = Math.min(10, e.seats_left == null ? 10 : Math.max(1, e.seats_left));
@@ -211,8 +212,9 @@ function SignUpSheet({ e, onClose, onDone }: { e: PublicEvent; onClose: () => vo
     setError(null);
     try {
       const args = { p_event: e.id, p_phone: normalizePhone(phone), p_name: name.trim(), p_seats: seats, p_note: note.trim(), p_offers: offers };
-      const sentCode = askCode && code.trim() ? code.trim() : null;
+      const sentCode = (await codeFor(phone, askCode ? code : null)) || null;
       const r = await rpcNewest<{ customer_code: string | null }>("customer_event_signup2", { ...args, p_code: sentCode }, "customer_event_signup", args);
+      bindDevice(phone, r.customer_code ?? sentCode);
       const prev = getIdentity();
       const saved = r.customer_code ?? sentCode ?? (prev.phone === normalizePhone(phone) ? prev.code : "");
       setIdentity({ ...prev, phone: normalizePhone(phone), name: name.trim(), code: saved });
