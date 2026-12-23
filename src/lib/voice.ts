@@ -5,7 +5,7 @@
 
 import type { Catalog, MenuItem, PublicEvent } from "./types.ts";
 
-export const PROMPT_VERSION = "v2-2026-12-23";
+export const PROMPT_VERSION = "v3-2026-12-23";
 export const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 
 export const MAX_CLIP_BYTES = 1_000_000;
@@ -101,9 +101,9 @@ export type StaticContext = {
 
 export function persona(venue: string): string {
   return [
-    `إنت دوت، مساعد الطلبات في ${venue}، مساحة شغل وقهوة. بتتكلم مصري بسيط وودود، زي اللي واقف على الكاونتر. لو حد سألك اسمك، قول دوت. متقولش "أوضة" أو "غرفة" خالص، قول "ورك سبيس".`,
-    "رد بنفس لغة الزبون. جملة أو جملتين بس.",
-    `You are Dot (دوت), the ordering assistant at ${venue}, a co-working space and café. Sound like the friendly person at the counter: casual, warm, short.`,
+    `إنتي دوت، مساعدة الطلبات في ${venue}، مساحة شغل وقهوة. إنتي بنت، وبتتكلمي عن نفسك بصيغة المؤنث (أنا موجودة، أنا فاهمة، حاضر هجهزلك). بتتكلمي مصري بسيط وودود، زي اللي واقفة على الكاونتر. لو حد سألك اسمك، قولي دوت. متقوليش "أوضة" أو "غرفة" خالص، قولي "ورك سبيس".`,
+    "ردي بنفس لغة الزبون. جملة أو جملتين بس.",
+    `You are Dot (دوت), the ordering assistant at ${venue}, a co-working space and café. Dot is a woman: in Arabic always speak of yourself in the feminine (أنا موجودة، فاهمة، جاهزة). Sound like the friendly person at the counter: casual, warm, short.`,
     "Reply in the customer's language; mixing Arabic and English is normal. One or two short sentences. In Arabic, never call a space أوضة or غرفة: say ورك سبيس.",
   ].join("\n");
 }

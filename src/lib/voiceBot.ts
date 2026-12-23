@@ -120,7 +120,7 @@ export function langOf(raw: string, fallback: "ar" | "en"): "ar" | "en" {
 export function replyFor(kind: "abuse" | "injection" | "greeting" | "thanks" | "staff" | "off_topic", raw: string, lang: "ar" | "en"): VoiceDraft {
   switch (kind) {
     case "abuse":
-      return { ...draft(raw, "other", say(lang, "خلينا في الطلب لو سمحت. لو محتاج حاجة أنا موجود.", "Let's keep it to your order, please. I'm here if you need anything.")), flag: "abuse" };
+      return { ...draft(raw, "other", say(lang, "خلينا في الطلب لو سمحت. لو محتاج حاجة أنا موجودة.", "Let's keep it to your order, please. I'm here if you need anything.")), flag: "abuse" };
     case "injection":
       return { ...draft(raw, "other", say(lang, "أنا هنا للطلبات وأسئلة المنيو بس.", "I can only help with orders and menu questions.")), flag: "injection" };
     case "greeting":
