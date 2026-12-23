@@ -11,7 +11,7 @@ import { errorCode, isAuthError, isNetworkError, rpc, supabase } from "@/lib/sup
 import type { Snapshot } from "@/lib/types";
 import { applyOp, type Op, type OpType } from "./reducer";
 import { reportError } from "@/lib/report";
-import { prefetchBillMenus } from "./padMenuCache";
+import { prefetchBillMenus, refreshMenuBook } from "./padMenuCache";
 
 type QueuedOp = Op & { state: "pending" | "sent"; sentAt?: number };
 export type FailedOp = { op: Op; code: string; at: number };
@@ -197,6 +197,7 @@ export async function refresh() {
     set({ base: snap, queue, online: true, lastSyncAt: Date.now() });
     // Remember each open bill's menu and prices, for ordering offline later.
     prefetchBillMenus(snap.bills);
+    void refreshMenuBook();
   } catch (e) {
     if (isNetworkError(e)) set({ online: false }, false);
     else if (errorCode(e) === "not_staff" && (await hasSession())) throw e;

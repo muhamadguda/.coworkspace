@@ -1054,4 +1054,40 @@ begin
   raise notice 'order tests: all passed';
 end $orders$;
 
+-- Offline menu book: every custom-menu customer and place, same prices as the order pad gets online.
+do $book$
+declare uid uuid; item uuid; menu uuid; pmenu uuid; m jsonb; mona uuid; tbl uuid; b jsonb; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select mi.id into item from menu_items mi where mi.active and mi.public and mi.available and mi.options = '[]'::jsonb and mi.price > 5
+    and not exists (select 1 from custom_menu_items ci where ci.menu_item_id = mi.id) order by mi.sort limit 1;
+  insert into custom_menus (name_ar, name_en) values ('كتاب', 'Book test menu') returning id into menu;
+  insert into custom_menu_items (menu_id, menu_item_id, price) values (menu, item, 4);
+  m := owner_add_member('menu', menu, '01070000001', 'Booky');
+  select id into mona from customers where phone = '01070000001';
+  select id into tbl from places where kind = 'table' and active order by sort desc limit 1;
+  insert into custom_menus (name_ar, name_en) values ('كتاب ترابيزة', 'Book table menu') returning id into pmenu;
+  insert into custom_menu_items (menu_id, menu_item_id, price) values (pmenu, item, 3);
+  insert into custom_menu_targets (menu_id, kind, ref_id) values (pmenu, 'place', tbl);
+
+  b := staff_menu_book();
+  assert b->'customers'->(mona::text) = staff_menus_for(mona, null), format('customer entry matches the order pad: %s', b->'customers'->(mona::text));
+  assert ((b->'customers'->(mona::text))->>'exclusive')::boolean, 'assigned customer is exclusive';
+  assert b->'places'->(tbl::text) = staff_menus_for(null, tbl), format('place entry matches the order pad: %s', b->'places'->(tbl::text));
+  assert exists (select 1 from jsonb_array_elements(staff_menus_for(mona, tbl)->'items') x where x->>'id' = item::text and (x->>'price')::numeric = 3),
+    'at the table the lower price wins, as the book combines it';
+
+  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  begin
+    perform staff_menu_book();
+    ok := false;
+  exception when others then ok := sqlerrm = 'not_staff'; end;
+  assert ok, 'non-staff cannot read the menu book';
+  perform set_config('role', 'postgres', true);
+  assert not has_function_privilege('anon', 'public.staff_menu_book()', 'execute'), 'anon cannot read the menu book';
+  raise notice 'menu book tests: all passed';
+end $book$;
+
 rollback;
