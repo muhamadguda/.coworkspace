@@ -34,7 +34,10 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
   const [vBusy, setVBusy] = useState(false);
   const [vError, setVError] = useState<string | null>(null);
   const [amounts, setAmounts] = useState<Record<PayMethod, string>>({ cash: "", instapay: "", vf_cash: "" });
-  const [payLater, setPayLater] = useState(false);
+  const [payLaterOn, setPayLater] = useState(false);
+  // No phone, no debt: a takeaway bill is paid in full (the server refuses pay later too).
+  const noPhone = isTakeaway(cust);
+  const payLater = payLaterOn && !noPhone;
   const [cashGiven, setCashGiven] = useState("");
   const [ownerPhone, setOwnerPhone] = useState("");
   const [ownerPw, setOwnerPw] = useState("");
@@ -223,7 +226,8 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
           <span>{t("co.remaining")}</span>
           <span className="num">{money(remaining)}</span>
         </div>
-        {remaining > 0 ? (
+        {remaining > 0 && noPhone ? <p className="text-sm text-warn font-semibold" data-no-phone-later>{t("co.noPhoneLater")}</p> : null}
+        {remaining > 0 && !noPhone ? (
           <div className="grid gap-1">
             <Toggle checked={payLater} onChange={setPayLater} label={`${t("co.payLater")} · ${money(remaining)}`} />
             <span className="text-xs text-muted">{t("co.limitInfo", { owed: money(outstanding), limit: money(limit) })}</span>

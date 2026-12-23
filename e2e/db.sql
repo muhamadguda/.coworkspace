@@ -1260,4 +1260,63 @@ begin
   raise notice 'takeaway tests: all passed';
 end $tk$;
 
+-- No phone, no debt: a takeaway bill never goes on pay later, wherever it was moved, owner or not.
+do $nd$
+declare uid uuid; tc uuid := gen_random_uuid(); tb uuid := gen_random_uuid(); rc uuid := gen_random_uuid(); rb uuid := gen_random_uuid();
+  tbl uuid; tea uuid; tot numeric; ok boolean;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select id into tea from menu_items where active and available and options = '[]'::jsonb and not track_stock order by sort limit 1;
+  select id into tbl from places p where kind = 'table' and active and not exists (select 1 from bills b where b.place_id = p.id and b.status = 'open') order by sort limit 1;
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', tb, 'customer_id', tc, 'label', 'Nour')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', tb, 'order_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill', 'payload', jsonb_build_object('bill_id', tb, 'place_id', tbl)));
+  assert (select place_id from bills where id = tb) = tbl, 'takeaway moved to a table';
+  tot := (select sum(qty * unit_price) from order_items oi join orders o on o.id = oi.order_id where o.bill_id = tb and oi.voided_at is null);
+
+  -- All on pay later, as the owner: refused.
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb, 'payments', '[]'::jsonb, 'pay_later', tot)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'no_phone_pay_later'; end;
+  assert ok, 'takeaway at a table cannot go on pay later, even for the owner';
+  -- Part now, part later: refused, and nothing was paid or closed.
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb,
+      'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', tot / 2)), 'pay_later', tot - tot / 2)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'no_phone_pay_later'; end;
+  assert ok and (select status from bills where id = tb) = 'open' and not exists (select 1 from payments where bill_id = tb), 'partial pay later refused, nothing kept';
+
+  -- A customer's bill can't be handed to the takeaway.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', rc, 'phone', '01079990031')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', rb, 'customer_id', rc)));
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', rb, 'customer_id', tc)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'takeaway_target'; end;
+  assert ok, 'no moving a customer bill onto a takeaway';
+
+  -- Give it a phone first: it becomes that customer's bill, and pay later works as usual.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', rb, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', tb, 'customer_id', rc)));
+  assert (select customer_id from bills where id = tb) = rc, 'takeaway handed to a customer with a phone';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb, 'payments', '[]'::jsonb, 'pay_later', tot)));
+  assert (select pay_later = tot and status = 'closed' from bills where id = tb), 'pay later lands on the customer bill';
+
+  -- And at the table level: no path can write a debt onto a takeaway row.
+  perform set_config('role', 'postgres', true);
+  assert customer_outstanding(rc) >= tot, 'the customer owes it';
+  begin
+    update bills set customer_id = tc where id = tb;
+    ok := false;
+  exception when others then ok := sqlerrm = 'no_phone_pay_later'; end;
+  assert ok, 'a debt cannot be moved onto a takeaway row';
+  assert customer_outstanding(tc) = 0, 'takeaway owes nothing';
+  raise notice 'no phone no debt tests: all passed';
+end $nd$;
+
 rollback;
