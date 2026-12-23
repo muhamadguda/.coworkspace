@@ -137,7 +137,7 @@ export function Reports() {
       { title: t("rp.cashOuts"), head: ["day", "reason", "by", "amount"], rows: data.cash_outs.map((r) => [r.day, r.reason, r.by, r.amount]) },
       { title: t("rp.cancellations"), head: ["at", "reason", "by", "amount"], rows: data.cancellations.map((r) => [r.at, r.reason, r.by, r.amount]) },
       { title: t("rp.profit"), head: ["metric", "EGP"], rows: [
-        [t("rp.revenue"), data.bills.total], [t("rp.expenses"), expTotal], [t("rp.cashOuts"), cashOutTotal], [t("rp.profit"), profit],
+        [t("rp.revenue"), data.bills.total], [t("rp.expenses"), expTotal], [t("rp.profit"), profit],
         ...expByCat.map((x) => [t(catKey(x.c)), x.sum]),
       ] },
       { title: t("rp.expenses"), head: ["day", "category", "method", "note", "amount"], rows: expenses.map((e) => [e.business_day, t(catKey(e.category)), e.method, e.note, e.amount]) },
@@ -148,7 +148,8 @@ export function Reports() {
   const expTotal = round2(expenses.reduce((a, e) => a + e.amount, 0));
   const expByCat = EXPENSE_CATEGORIES.map((c) => ({ c, sum: round2(expenses.filter((e) => e.category === c).reduce((a, e) => a + e.amount, 0)) })).filter((x) => x.sum > 0);
   const cashOutTotal = round2((data?.cash_outs ?? []).reduce((a, c) => a + Number(c.amount), 0));
-  const profit = round2((data?.bills.total ?? 0) - expTotal - cashOutTotal);
+  // Drawer cash outs move money (to the bank, to the owner); spending is logged as an expense.
+  const profit = round2((data?.bills.total ?? 0) - expTotal);
   const m = data?.payments_by_method ?? {};
   const collected = round2((m.cash ?? 0) + (m.instapay ?? 0) + (m.vf_cash ?? 0));
   const maxDay = Math.max(1, ...(data?.by_day.map((d) => d.total) ?? [1]));
@@ -201,8 +202,8 @@ export function Reports() {
             <table className="w-full text-sm"><tbody className="divide-y-2 divide-line">
               <Tr cells={[t("rp.revenue"), money(data.bills.total)]} />
               {expByCat.map((x) => <Tr key={x.c} cells={[t(catKey(x.c)), `−${money(x.sum)}`]} />)}
-              {cashOutTotal > 0 ? <Tr cells={[t("rp.cashOuts"), `−${money(cashOutTotal)}`]} /> : null}
               <Tr strong cells={[t("rp.profit"), money(profit)]} />
+              {cashOutTotal > 0 ? <Tr cells={[`${t("rp.cashOuts")} (${t("rp.notInProfit")})`, money(cashOutTotal)]} /> : null}
             </tbody></table>
             <p className="text-xs text-muted">{t("rp.profitHint")}</p>
           </Card>

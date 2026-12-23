@@ -1,7 +1,7 @@
 // Optimistic local application of counter operations. Mirrors staff_op() on the server
 // closely enough for the UI to keep working offline. Every case is idempotent: applying
 // an op whose effect is already in the snapshot changes nothing.
-import { billTotals, businessDay, round2 } from "@/lib/billing";
+import { billTotals, businessDayAt, round2 } from "@/lib/billing";
 import { rateFor } from "@/lib/pricing";
 import type { Bill, ChosenOption, Order, OrderItem, Snapshot } from "@/lib/types";
 
@@ -99,11 +99,15 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
   const p = op.payload as P;
   const at = op.at;
   const rollover = s.settings.day_rollover_hour;
+  // A day closed early ends at its close (mirrors public.business_day()).
+  const businessDay = (t: string, r: number) => businessDayAt(t, r, [s.cash_day, s.last_cash_day]);
   switch (op.type) {
     case "open_day": {
       const day = businessDay(at, rollover);
       if (s.cash_day?.business_day === day) return s;
-      return { ...s, cash_day: { business_day: day, opening_float: Number(p.opening_float) || 0, opened_at: at, closing_counted: null, expected_cash: null, closed_at: null, note: "" } };
+      // The day being replaced is still needed: it tells which day comes after an early close.
+      const last = s.cash_day && s.cash_day.business_day < day ? s.cash_day : s.last_cash_day;
+      return { ...s, last_cash_day: last, cash_day: { business_day: day, opening_float: Number(p.opening_float) || 0, opened_at: at, closing_counted: null, expected_cash: null, closed_at: null, note: "" } };
     }
     case "cash_out":
       if (s.cash_outs.some((c) => c.id === p.id)) return s;
@@ -254,8 +258,14 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
         .filter((x) => x.amount > 0)
         .map((x) => ({ id: x.id, bill_id: bill.id, method: x.method, amount: round2(x.amount), kind: "bill" as const, paid_at: at, business_day: day }));
       const payLater = round2(Number(p.pay_later) || 0);
+      // Paid before (a reopened bill): only the difference was due; any excess went back from the drawer.
+      const prior = round2(s.payments.filter((x) => x.bill_id === bill.id && !x.voided_at).reduce((a, x) => a + x.amount, 0));
+      const refund = prior > tot.total + 0.009 && !pays.length && !payLater ? round2(prior - tot.total) : 0;
       return {
         ...s,
+        cash_outs: refund > 0 && !s.cash_outs.some((c) => c.id === `refund:${op.id}`)
+          ? [...s.cash_outs, { id: `refund:${op.id}`, business_day: day, amount: refund, reason: "Refund", created_at: at }]
+          : s.cash_outs,
         bills: patch(s.bills, bill.id, () => ({
           status: "closed" as const, closed_at: at, business_day: day, items_total: items, subtotal: tot.subtotal,
           discount_kind: tot.discountAmount > 0 ? p.discount_kind : null, discount_value: tot.discountAmount > 0 ? Number(p.discount_value) : null,

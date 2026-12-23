@@ -7,7 +7,7 @@ import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
 import { normalizePhone } from "@/lib/phone";
 import type { Bill, PayMethod } from "@/lib/types";
 import { Button, Field, Input, Segmented, Sheet, Toggle, cx, useToast } from "@/components/ui";
-import { billItemsTotal, customerById, itemsOf, ordersOfBill } from "../derive";
+import { billItemsTotal, customerById, itemsOf, ordersOfBill, paidOnBill } from "../derive";
 import { dispatch, dispatchOnline, getState, uuid } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
 import { printBill, whatsappBill } from "../receipts";
@@ -46,8 +46,12 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
     ? billTotals(items, bill.room_fee_share, { kind: voucher.kind, value: voucher.value })
     : billTotals(items, bill.room_fee_share, { kind: discKind === "none" ? null : discKind, value: Number(discValue) || 0 });
   const vShort = !!voucher && tot.subtotal < voucher.min_bill;
+  // A reopened bill keeps what was paid: only the difference is due, and any excess goes back.
+  const paidBefore = paidOnBill(snap, bill.id);
+  const refund = paidBefore > tot.total + 0.009 ? round2(paidBefore - tot.total) : 0;
+  const due = refund > 0 ? 0 : round2(tot.total - paidBefore);
   const paid = round2(METHODS.reduce((a, m) => a + (Number(amounts[m]) || 0), 0));
-  const remaining = round2(tot.total - paid);
+  const remaining = round2(due - paid);
   const laterAmount = payLater && remaining > 0 ? remaining : 0;
   const overpaid = remaining < -0.001;
   const outstanding = cust?.outstanding ?? 0;
@@ -56,7 +60,7 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
   const overCap = !voucher && tot.discountAmount > 0 && !discountWithinCap(tot, snap.settings);
   const needsOwner = !isOwner && (overLimit || overCap);
   const cashChange = cashGiven ? round2((Number(cashGiven) || 0) - (Number(amounts.cash) || 0)) : 0;
-  const balanced = Math.abs(paid + laterAmount - tot.total) < 0.005;
+  const balanced = refund > 0 ? paid === 0 && laterAmount === 0 : Math.abs(paid + laterAmount - due) < 0.005;
   const canSubmit = balanced && !overpaid && !pendingNew && !vShort && (!voucher || online) && (voucher || tot.discountAmount === 0 || discReason.trim()) && (!needsOwner || (ownerPhone && ownerPw && online));
 
   async function applyVoucher() {
@@ -80,7 +84,7 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
 
   function fillRest(m: PayMethod) {
     const others = round2(METHODS.filter((x) => x !== m).reduce((a, x) => a + (Number(amounts[x]) || 0), 0));
-    setAmounts((a) => ({ ...a, [m]: String(Math.max(0, round2(tot.total - others))) }));
+    setAmounts((a) => ({ ...a, [m]: String(Math.max(0, round2(due - others))) }));
   }
 
   async function submit() {
@@ -125,7 +129,7 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
           <Toggle checked={print} onChange={setPrint} label={t("co.autoPrint")} />
           <Toggle checked={wa} onChange={setWa} label={t("wa.receipt")} />
           <Button variant="accent" size="lg" busy={busy} disabled={!canSubmit} onClick={submit}>
-            {t("co.confirm")} · <span className="num">{money(tot.total)}</span>
+            {t("co.confirm")} · <span className="num">{money(due)}</span>
           </Button>
         </>
       }
@@ -186,6 +190,17 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
         <span className="font-display text-xl font-bold">{t("common.total")}</span>
         <span className="num text-2xl font-bold">{money(tot.total)}</span>
       </div>
+
+      {paidBefore > 0 ? (
+        <div className="grid gap-1 text-sm">
+          <div className="flex justify-between gap-2"><span>{t("co.paidBefore")}</span><span className="num">− {money(paidBefore)}</span></div>
+          {refund > 0 ? (
+            <p className="font-semibold text-warn">{t("co.refund", { amount: money(refund) })}</p>
+          ) : (
+            <div className="flex justify-between gap-2 font-semibold"><span>{t("co.dueNow")}</span><span className="num">{money(due)}</span></div>
+          )}
+        </div>
+      ) : null}
 
       <fieldset className="grid gap-2">
         <legend className="font-semibold mb-1">{t("co.payments")}</legend>
