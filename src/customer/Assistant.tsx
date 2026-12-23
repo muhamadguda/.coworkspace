@@ -531,7 +531,7 @@ export function Assistant({
               </div>
             ) : null}
 
-            <form onSubmit={submit} className="border-t-2 border-strong px-3 pt-3 pb-2 grid gap-1.5">
+            <form onSubmit={submit} className="border-t-2 border-strong px-3 pt-3 pb-2 flex flex-col gap-1.5">
               <div className="flex items-stretch gap-2">
                 {voice ? (
                   <button
@@ -558,7 +558,7 @@ export function Assistant({
                   dir="auto"
                   placeholder={listening ? t("as.listening") : t("as.placeholder")}
                   aria-label={t("as.ask")}
-                  className="flex-1 min-w-0 h-12 px-3 rounded-[2px] border-2 border-strong bg-surface text-[16px] outline-none focus-visible:outline-3 focus-visible:outline-accent"
+                  className="flex-1 w-0 min-w-0 h-12 px-3 rounded-[2px] border-2 border-strong bg-surface text-[16px] outline-none focus-visible:outline-3 focus-visible:outline-accent"
                 />
                 <button
                   type="submit"
