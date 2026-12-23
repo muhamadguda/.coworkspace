@@ -130,10 +130,12 @@ test("on a phone, the pad's category tabs show, and one item cancels on its own 
   await expect(firstTab).toBeVisible();
   expect((await firstTab.boundingBox())!.height).toBeGreaterThanOrEqual(36);
 
-  await pad.locator("#order-pad-search").fill("Tea");
-  await pad.getByRole("button", { name: /^Tea/ }).first().click();
-  await pad.locator("#order-pad-search").fill("Espresso");
-  await pad.getByRole("button", { name: /^Espresso/ }).first().click();
+  // Two plain items (no options sheet), regular menu, in stock.
+  const names = sql(`select string_agg(name_en, '|' order by sort) from (select name_en, sort from menu_items where active and public and available and options = '[]'::jsonb and (not track_stock or stock_qty > 5) order by sort limit 2) x`).split("|");
+  for (const name of names) {
+    await pad.locator("#order-pad-search").fill(name);
+    await pad.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).first().click();
+  }
   await pad.getByRole("button", { name: /^Add to bill/ }).click();
 
   await expect(card.getByRole("button", { name: "Cancel whole order (2 items)" })).toBeVisible();
