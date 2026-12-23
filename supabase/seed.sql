@@ -8,7 +8,7 @@ insert into public.room_modes (name_ar, name_en, hourly_rate, sort) values
  ('اجتماع / محاضرة', 'Meeting / lecture', 120, 3);
 
 insert into public.places (kind, name_ar, name_en, sort) values
- ('room','ورك سبيس ١','Room 1',1),('room','ورك سبيس ٢','Room 2',2),('room','ورك سبيس ٣','Room 3',3),
+ ('room','أوضة ١','Room 1',1),('room','أوضة ٢','Room 2',2),('room','أوضة ٣','Room 3',3),
  ('table','ترابيزة ١','Table 1',1),('table','ترابيزة ٢','Table 2',2),('table','ترابيزة ٣','Table 3',3),
  ('table','ترابيزة ٤','Table 4',4),('table','ترابيزة ٥','Table 5',5),('table','ترابيزة ٦','Table 6',6);
 

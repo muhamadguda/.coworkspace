@@ -1,17 +1,31 @@
 "use client";
 
+import { Cancellations } from "../components/Cancellations";
 import { useCallback, useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, rpc, supabase } from "@/lib/supabase";
-import { businessDay, round2 } from "@/lib/billing";
+import { round2 } from "@/lib/billing";
 import { Button, Card, Empty, Field, Input, SectionTitle, Segmented, Spinner, cx } from "@/components/ui";
 import { useSnap } from "../hooks";
+import { NavSection, SectionNav } from "../SectionNav";
 import { TodayCard } from "./TodayCard";
+import { DayBills } from "./DayBills";
+import { currentBusinessDay } from "../derive";
+import { EXPENSE_CATEGORIES, catKey } from "./ExpensesAdmin";
+import type { Expense } from "@/lib/types";
+import { shownPhone, whoLabel } from "@/lib/takeaway";
+
+/** Expenses in the range (owner only; RLS checks it). */
+async function loadExpenses(f: string, tt: string): Promise<Expense[]> {
+  const { data } = await supabase().from("expenses").select("*").gte("business_day", f).lte("business_day", tt);
+  return ((data as Expense[]) ?? []).map((r) => ({ ...r, amount: Number(r.amount) }));
+}
 
 type Report = {
   from: string; to: string;
   payments_by_method: Partial<Record<"cash" | "instapay" | "vf_cash", number>>;
   debt_collected: number;
+  takeaway?: { count: number; total: number }; // closed takeaway bills in the range
   bills: { count: number; items_total: number; room_fees: number; subtotal: number; discounts: number; total: number; pay_later: number };
   by_day: { day: string; total: number; bills: number }[];
   room_usage: { place_id: string; name_ar: string; name_en: string; mode_ar: string; mode_en: string; minutes: number; sessions: number }[];
@@ -62,11 +76,12 @@ export function Reports() {
   const { t, money, dur, lang, time } = useI18n();
   const errText = useErrorText();
   const snap = useSnap();
-  const today = businessDay(new Date(), snap.settings.day_rollover_hour);
+  const today = currentBusinessDay(snap, new Date());
   const [range, setRange] = useState<"today" | "yesterday" | "week" | "month" | "custom">("today");
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [data, setData] = useState<Report | null>(null);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,7 +89,9 @@ export function Reports() {
     setBusy(true);
     setError(null);
     try {
-      setData(await rpc<Report>("owner_report", { p_from: f, p_to: tt }));
+      const [rep, ex] = await Promise.all([rpc<Report>("owner_report", { p_from: f, p_to: tt }), loadExpenses(f, tt)]);
+      setData(rep);
+      setExpenses(ex);
     } catch (e) {
       setError(errText(errorCode(e)));
     } finally {
@@ -96,6 +113,7 @@ export function Reports() {
 
   useEffect(() => {
     rpc<Report>("owner_report", { p_from: today, p_to: today }).then(setData).catch((e) => setError(errText(errorCode(e))));
+    void loadExpenses(today, today).then(setExpenses).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -112,21 +130,32 @@ export function Reports() {
       { title: t("rp.revenue"), head: ["metric", "EGP"], rows: [
         [t("rp.revenue"), data.bills.total], [t("rp.bills"), data.bills.count], [t("rp.items"), data.bills.items_total], [t("rp.roomFees"), data.bills.room_fees],
         [t("rp.discounts"), data.bills.discounts], [t("rp.payLater"), data.bills.pay_later], [t("rp.debtCollected"), data.debt_collected],
+        ...(data.takeaway ? [[t("bl.takeawayDay"), data.takeaway.total], [`${t("bl.takeawayDay")} (${t("rp.bills")})`, data.takeaway.count]] : []),
         [t("co.cash"), m.cash ?? 0], [t("co.instapay"), m.instapay ?? 0], [t("co.vf_cash"), m.vf_cash ?? 0],
       ] },
       { title: t("rp.byDay"), head: ["day", "bills", "total"], rows: data.by_day.map((d) => [d.day, d.bills, d.total]) },
       { title: t("rp.roomUsage"), head: ["room", "mode", "minutes", "sessions"], rows: data.room_usage.map((r) => [nmx(r), lang === "ar" ? r.mode_ar : r.mode_en, r.minutes, r.sessions]) },
       { title: t("rp.roomFees"), head: ["room", "sessions", "fee"], rows: data.room_fees_by_room.map((r) => [nmx(r), r.sessions, r.fee]) },
       { title: t("rp.topItems"), head: ["item", "qty", "revenue"], rows: data.top_items.map((r) => [nmx(r), r.qty, r.revenue]) },
-      { title: t("rp.discounts"), head: ["day", "customer", "phone", "reason", "by", "amount"], rows: data.discounts.map((r) => [r.day, r.customer, r.phone, r.reason, r.by, r.amount]) },
-      { title: t("rp.debts"), head: ["name", "phone", "outstanding", "limit"], rows: data.debts.map((r) => [r.name, r.phone, r.outstanding, r.debt_limit]) },
+      { title: t("rp.discounts"), head: ["day", "customer", "phone", "reason", "by", "amount"], rows: data.discounts.map((r) => [r.day, whoLabel({ name: r.customer, phone: r.phone }, t("bl.takeaway"), ""), shownPhone(r), r.reason, r.by, r.amount]) },
+      { title: t("rp.debts"), head: ["name", "phone", "outstanding", "limit"], rows: data.debts.map((r) => [whoLabel(r, t("bl.takeaway"), ""), shownPhone(r), r.outstanding, r.debt_limit]) },
       { title: t("rp.cashDays"), head: ["day", "opening", "expected", "counted"], rows: data.cash_days.map((r) => [r.business_day, r.opening_float, r.expected_cash, r.closing_counted]) },
       { title: t("rp.cashOuts"), head: ["day", "reason", "by", "amount"], rows: data.cash_outs.map((r) => [r.day, r.reason, r.by, r.amount]) },
       { title: t("rp.cancellations"), head: ["at", "reason", "by", "amount"], rows: data.cancellations.map((r) => [r.at, r.reason, r.by, r.amount]) },
+      { title: t("rp.profit"), head: ["metric", "EGP"], rows: [
+        [t("rp.revenue"), data.bills.total], [t("rp.expenses"), expTotal], [t("rp.profit"), profit],
+        ...expByCat.map((x) => [t(catKey(x.c)), x.sum]),
+      ] },
+      { title: t("rp.expenses"), head: ["day", "category", "method", "note", "amount"], rows: expenses.map((e) => [e.business_day, t(catKey(e.category)), e.method, e.note, e.amount]) },
       { title: t("rp.voided"), head: ["at", "item", "qty", "reason", "by", "amount"], rows: (data.voided_items ?? []).map((r) => [r.at, nmx(r), r.qty, r.reason, r.by, r.amount]) },
     ]);
   }
 
+  const expTotal = round2(expenses.reduce((a, e) => a + e.amount, 0));
+  const expByCat = EXPENSE_CATEGORIES.map((c) => ({ c, sum: round2(expenses.filter((e) => e.category === c).reduce((a, e) => a + e.amount, 0)) })).filter((x) => x.sum > 0);
+  const cashOutTotal = round2((data?.cash_outs ?? []).reduce((a, c) => a + Number(c.amount), 0));
+  // Drawer cash outs move money (to the bank, to the owner); spending is logged as an expense.
+  const profit = round2((data?.bills.total ?? 0) - expTotal);
   const m = data?.payments_by_method ?? {};
   const collected = round2((m.cash ?? 0) + (m.instapay ?? 0) + (m.vf_cash ?? 0));
   const maxDay = Math.max(1, ...(data?.by_day.map((d) => d.total) ?? [1]));
@@ -134,7 +163,14 @@ export function Reports() {
 
   return (
     <div className="grid gap-5">
-      <TodayCard />
+      <SectionNav label={t("rp.title")} items={[
+        { id: "rp-today", label: t("rp.today") }, { id: "rp-totals", label: t("rp.title") },
+        ...(data ? [{ id: "rp-details", label: t("rp.details") }] : []),
+        { id: "rp-daybills", label: t("db.title") },
+        { id: "rp-calls", label: t("rp.calls") }, { id: "rp-health", label: t("rp.health") },
+      ]} />
+      <NavSection id="rp-today"><TodayCard /></NavSection>
+      <NavSection id="rp-totals" className="grid gap-5">
       <SectionTitle>{t("rp.title")}</SectionTitle>
       <div className="flex flex-wrap items-end gap-3">
         <Segmented value={range} onChange={pickRange} options={[
@@ -151,7 +187,7 @@ export function Reports() {
         <Button size="sm" className="ms-auto" disabled={!data} onClick={exportCsv}>{t("rp.exportCsv")}</Button>
       </div>
       {error ? <p className="text-busy font-semibold">{error}</p> : null}
-
+      {!data && !busy ? <Empty>{t("rp.empty")}</Empty> : null}
       {data ? (
         <>
           <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
@@ -163,7 +199,22 @@ export function Reports() {
             <Kpi label={t("co.vf_cash")} value={money(m.vf_cash ?? 0)} />
             <Kpi label={t("rp.discounts")} value={money(data.bills.discounts)} />
             <Kpi label={t("rp.payLater")} value={money(data.bills.pay_later)} sub={`${t("rp.debtCollected")} ${money(data.debt_collected)}`} />
+            {data.takeaway ? <Kpi label={t("bl.takeawayDay")} value={money(data.takeaway.total)} sub={`${data.takeaway.count} ${t("rp.bills")}`} /> : null}
           </div>
+
+          <Card className="p-4 grid gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-semibold">{t("rp.profit")}</h3>
+              <span className={cx("num text-2xl font-bold", profit < 0 ? "text-busy" : "text-free")}>{money(profit)}</span>
+            </div>
+            <table className="w-full text-sm"><tbody className="divide-y-2 divide-line">
+              <Tr cells={[t("rp.revenue"), money(data.bills.total)]} />
+              {expByCat.map((x) => <Tr key={x.c} cells={[t(catKey(x.c)), `−${money(x.sum)}`]} />)}
+              <Tr strong cells={[t("rp.profit"), money(profit)]} />
+              {cashOutTotal > 0 ? <Tr cells={[`${t("rp.cashOuts")} (${t("rp.notInProfit")})`, money(cashOutTotal)]} /> : null}
+            </tbody></table>
+            <p className="text-xs text-muted">{t("rp.profitHint")}</p>
+          </Card>
 
           {data.by_day.length > 1 ? (
             <Card className="p-4 grid gap-2">
@@ -179,8 +230,12 @@ export function Reports() {
               </div>
             </Card>
           ) : null}
+        </>
+      ) : null}
+      </NavSection>
 
-          <div className="grid gap-5 lg:grid-cols-2 items-start">
+      {data ? (
+          <NavSection id="rp-details" className="grid gap-5 lg:grid-cols-2 items-start">
             <Table title={t("rp.roomUsage")} empty={!data.room_usage.length} empty_text={t("rp.empty")}>
               {data.room_usage.map((r, i) => <Tr key={i} cells={[nm(r), lang === "ar" ? r.mode_ar : r.mode_en, dur(r.minutes), `${r.sessions} ${t("rp.sessions")}`]} />)}
               {data.room_fees_by_room.map((r, i) => <Tr key={`f${i}`} strong cells={[nm(r), t("rp.roomFees"), "", money(r.fee)]} />)}
@@ -189,10 +244,10 @@ export function Reports() {
               {data.top_items.map((r, i) => <Tr key={i} cells={[nm(r), `× ${r.qty}`, money(r.revenue)]} />)}
             </Table>
             <Table title={t("rp.debts")} empty={!data.debts.length} empty_text={t("rp.empty")}>
-              {data.debts.map((r) => <Tr key={r.customer_id} cells={[r.name || "—", r.phone, money(r.outstanding), `${t("cu.limit")} ${money(r.debt_limit)}`]} />)}
+              {data.debts.map((r) => <Tr key={r.customer_id} cells={[whoLabel(r, t("bl.takeaway")), shownPhone(r), money(r.outstanding), `${t("cu.limit")} ${money(r.debt_limit)}`]} />)}
             </Table>
             <Table title={t("rp.discounts")} empty={!data.discounts.length} empty_text={t("rp.empty")}>
-              {data.discounts.map((r) => <Tr key={r.bill_id} cells={[r.day.slice(5), r.customer || r.phone, r.reason, r.by, money(r.amount)]} />)}
+              {data.discounts.map((r) => <Tr key={r.bill_id} cells={[r.day.slice(5), whoLabel({ name: r.customer, phone: r.phone }, t("bl.takeaway")), r.reason, r.by, money(r.amount)]} />)}
             </Table>
             <Table title={t("rp.cashDays")} empty={!data.cash_days.length} empty_text={t("rp.empty")}>
               {data.cash_days.map((r) => {
@@ -203,19 +258,15 @@ export function Reports() {
             <Table title={t("rp.cashOuts")} empty={!data.cash_outs.length} empty_text={t("rp.empty")}>
               {data.cash_outs.map((r, i) => <Tr key={i} cells={[r.day.slice(5), r.reason, r.by, money(r.amount)]} />)}
             </Table>
-            <Table title={t("rp.cancellations")} empty={!data.cancellations.length} empty_text={t("rp.empty")}>
-              {data.cancellations.map((r) => <Tr key={r.order_id} cells={[time(r.at), r.reason, r.by, money(r.amount)]} />)}
-            </Table>
-            <Table title={t("rp.voided")} empty={!(data.voided_items ?? []).length} empty_text={t("rp.empty")}>
-              {(data.voided_items ?? []).map((r, i) => <Tr key={i} cells={[time(r.at), `${nm(r)} × ${r.qty}`, r.reason, r.by, money(r.amount)]} />)}
-            </Table>
-          </div>
-        </>
-      ) : !busy ? <Empty>{t("rp.empty")}</Empty> : null}
+            <Cancellations key={`${data.from}:${data.to}`} from={data.from} to={data.to} title={t("cx.title")} />
+          </NavSection>
+      ) : null}
 
-      <CallsAndChecks key={`${from}:${to}`} from={from} to={to} />
+      <NavSection id="rp-daybills"><DayBills initialDay={today} /></NavSection>
 
-      <Card className="p-4 grid gap-2">
+      <NavSection id="rp-calls"><CallsAndChecks key={`${from}:${to}`} from={from} to={to} /></NavSection>
+
+      <NavSection id="rp-health"><Card className="p-4 grid gap-2">
         <h3 className="font-semibold">{t("rp.health")}</h3>
         {errors === null ? <Spinner /> : errors.length === 0 ? (
           <p className="text-sm text-free font-semibold">{t("rp.healthOk")}</p>
@@ -227,7 +278,7 @@ export function Reports() {
           </div>
         )}
         <p className="text-xs text-muted">{t("rp.healthHint")}</p>
-      </Card>
+      </Card></NavSection>
     </div>
   );
 }

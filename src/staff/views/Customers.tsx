@@ -6,12 +6,13 @@ import { errorCode, rpc, supabase } from "@/lib/supabase";
 import { downloadCsv, intlPhone } from "@/lib/csv";
 import { round2 } from "@/lib/billing";
 import type { Customer, PayMethod } from "@/lib/types";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Segmented, Sheet, Toggle, useToast } from "@/components/ui";
-import { activeBundlesOf, fmtHours, openBillOfCustomer, placeById, searchCustomers } from "../derive";
+import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Segmented, Sheet, Toggle, VipCrown, useToast } from "@/components/ui";
+import { activeBundlesOf, bundleLeftText, openBillOfCustomer, placeById, searchCustomers } from "../derive";
 import { openWhatsApp, waNumber } from "@/lib/phone";
 import { fmtDay } from "../receipts";
 import { dispatch, refresh, uuid } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
+import { isTakeaway, whoLabel } from "@/lib/takeaway";
 
 export function CustomersView() {
   const { t } = useI18n();
@@ -85,8 +86,8 @@ function CustomerLine({ c, onOpen }: { c: Customer; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className="w-full text-start flex items-center justify-between gap-2 px-3 py-2 hover:bg-surface-2">
       <span className="grid min-w-0">
-        <span className="font-semibold truncate">{c.name || "—"}</span>
-        <span className="num text-sm text-muted">{c.phone}{c.code ? ` · ${c.code}` : ""}</span>
+        <span className="font-semibold truncate">{isTakeaway(c) ? whoLabel(c, t("bl.takeaway")) : c.name || "—"} <VipCrown c={c} /></span>
+        {!isTakeaway(c) ? <span className="num text-sm text-muted">{c.phone}{c.code ? ` · ${c.code}` : ""}</span> : null}
       </span>
       {c.outstanding > 0 ? <Pill tone="busy">{t("cu.owes", { amount: money(c.outstanding) })}</Pill> : null}
     </button>
@@ -121,9 +122,9 @@ function CustomerSheet({ c, onClose }: { c: Customer; onClose: () => void }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title={c.name || c.phone}>
+    <Sheet open onClose={onClose} title={<>{whoLabel(c, t("bl.takeaway"))} <VipCrown c={c} /></>}>
       <div className="flex flex-wrap gap-2 text-sm">
-        <Pill className="num">{c.phone}</Pill>
+        {!isTakeaway(c) ? <Pill className="num">{c.phone}</Pill> : <Pill tone="accent">{t("bl.takeaway")}</Pill>}
         {c.code ? <Pill className="num">{t("common.code")}: {c.code}</Pill> : <Pill tone="warn">{t("cu.codePending")}</Pill>}
         {openBill ? <Pill tone="warn">{n(placeById(snap, openBill.place_id)) || t("common.counter")}</Pill> : null}
       </div>
@@ -155,7 +156,7 @@ function CustomerSheet({ c, onClose }: { c: Customer; onClose: () => void }) {
                 {t("cu.payDebt")}
               </Button>
             </div>
-            <Button size="sm" className="justify-self-start" onClick={() => openWhatsApp(c.phone, t("wa.msgDebt", { name: c.name ? ` ${c.name}` : "", amount: money(c.outstanding) }))}>{t("wa.reminder")}</Button>
+            {!isTakeaway(c) ? <Button size="sm" className="justify-self-start" onClick={() => openWhatsApp(c.phone, t("wa.msgDebt", { name: c.name ? ` ${c.name}` : "", amount: money(c.outstanding) }))}>{t("wa.reminder")}</Button> : null}
           </div>
         ) : null}
       </Card>
@@ -180,7 +181,7 @@ function CustomerSheet({ c, onClose }: { c: Customer; onClose: () => void }) {
         {bundles.map((b) => (
           <div key={b.id} className="flex flex-wrap justify-between gap-2 text-sm">
             <span>{n(b)} · <span className="text-muted">{t("bu.expires", { d: fmtDay(b.expires_at, lang) })}</span></span>
-            <span className="num font-bold">{t("bu.left", { h: fmtHours(b.minutes_total - b.minutes_used) })}</span>
+            <span className="num font-bold">{bundleLeftText(b, t)}</span>
           </div>
         ))}
         {plans.length ? (
@@ -197,6 +198,8 @@ function CustomerSheet({ c, onClose }: { c: Customer; onClose: () => void }) {
         ) : <span className="text-sm text-muted">{t("bu.none")}</span>}
       </Card>
 
+      {isOwner && !isTakeaway(c) && !c.phone.startsWith("station-") ? <VipCard c={c} /> : null}
+
       {isOwner ? (
         <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end">
           <Field label={t("cu.limit")} hint={!online ? t("m.onlineOnly") : undefined}>
@@ -206,5 +209,51 @@ function CustomerSheet({ c, onClose }: { c: Customer; onClose: () => void }) {
         </div>
       ) : null}
     </Sheet>
+  );
+}
+
+/** Owner only: VIP on or off, with optional own rates (empty = the shop's rates). */
+function VipCard({ c }: { c: Customer }) {
+  const { t } = useI18n();
+  const errText = useErrorText();
+  const toast = useToast();
+  const snap = useSnap();
+  const online = useOnline();
+  const [on, setOn] = useState(!!c.vip);
+  const [time, setTime] = useState(c.vip_time_pct == null ? "" : String(c.vip_time_pct));
+  const [fnb, setFnb] = useState(c.vip_fnb_pct == null ? "" : String(c.vip_fnb_pct));
+  const [busy, setBusy] = useState(false);
+  const asPct = (x: string) => (x.trim() === "" ? null : Math.min(100, Math.max(0, Number(x) || 0)));
+  const changed = on !== !!c.vip || (on && (asPct(time) !== (c.vip_time_pct ?? null) || asPct(fnb) !== (c.vip_fnb_pct ?? null)));
+
+  async function save() {
+    setBusy(true);
+    try {
+      await rpc("owner_set_vip", { p_customer: c.id, p_vip: on, p_time_pct: on ? asPct(time) : null, p_fnb_pct: on ? asPct(fnb) : null });
+      await refresh();
+      toast(t("common.saved"));
+    } catch (e) {
+      toast(errText(errorCode(e)), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="p-3 grid gap-3" data-vip-card>
+      <Toggle checked={on} onChange={setOn} label={<><VipCrown c={{ vip: true }} /> {t("vip.crown")}</>} />
+      <span className="text-xs text-muted">{t("vip.ownerHint")}</span>
+      {on ? (
+        <div className="grid gap-2">
+          <span className="text-sm text-muted">{t("vip.ownRates", { time: `${snap.settings.vip_time_pct ?? 0}%`, fnb: `${snap.settings.vip_fnb_pct ?? 0}%` })}</span>
+          <div className="grid gap-2 grid-cols-2">
+            <Field label={t("vip.timePct")}><Input id="cu-vip-time" numeric value={time} onChange={(e) => setTime(e.target.value)} placeholder={String(snap.settings.vip_time_pct ?? 0)} /></Field>
+            <Field label={t("vip.fnbPct")}><Input id="cu-vip-fnb" numeric value={fnb} onChange={(e) => setFnb(e.target.value)} placeholder={String(snap.settings.vip_fnb_pct ?? 0)} /></Field>
+          </div>
+        </div>
+      ) : null}
+      <Button variant="primary" className="justify-self-start" busy={busy} disabled={!online || !changed} onClick={save}>{t("common.save")}</Button>
+      {!online ? <span className="text-xs text-muted">{t("m.onlineOnly")}</span> : null}
+    </Card>
   );
 }

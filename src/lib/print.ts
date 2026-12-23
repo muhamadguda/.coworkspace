@@ -6,7 +6,9 @@
 import { formatMoney } from "./i18n";
 import type { Lang } from "./types";
 
-export type ReceiptLine = { label: string; sub?: string; qty?: number; amount: number };
+/** details: a breakdown under the line, such as each mode of a time session with its start, end and duration. */
+export type ReceiptDetail = { label: string; note?: string; amount?: number };
+export type ReceiptLine = { label: string; sub?: string; qty?: number; amount: number; details?: ReceiptDetail[] };
 export type ReceiptData = {
   lang: Lang;
   title: string; // "Receipt" / "Pre-bill" / "Day report"
@@ -39,18 +41,28 @@ hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
 .n { font-family: "IBM Plex Mono", Consolas, monospace; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
 .sub { font-size: 10.5px; color: #333; padding-inline-start: 10px; }
 .strong { font-weight: 700; font-size: 14px; }
+.det { padding-inline-start: 10px; font-size: 11px; }
+.det .row { padding: 0; }
+.det .note { font-size: 10.5px; color: #333; padding-bottom: 2px; }
 </style></head><body>
 <div class="c">${LOGO}<div class="small">${esc(d.venue.address)}</div>${d.venue.whatsapp ? `<div class="small n">WhatsApp ${esc(d.venue.whatsapp)}</div>` : ""}<h1>${esc(d.title)}</h1></div>
 ${d.meta.map((m) => row(esc(m.label), esc(m.value))).join("")}
 <hr>
 ${d.lines
-  .map((l) => row(`${l.qty ? `${l.qty}× ` : ""}${esc(l.label)}`, formatMoney(l.amount)) + (l.sub ? `<div class="sub">${esc(l.sub)}</div>` : ""))
+  .map(
+    (l) =>
+      row(`${l.qty ? `${l.qty}× ` : ""}${esc(l.label)}`, formatMoney(l.amount)) +
+      (l.details?.length
+        ? `<div class="det">${l.details.map((x) => row(esc(x.label), x.amount != null ? formatMoney(x.amount) : "") + (x.note ? `<div class="note">${esc(x.note)}</div>` : "")).join("")}</div>`
+        : "") +
+      (l.sub ? `<div class="sub">${esc(l.sub)}</div>` : ""),
+  )
   .join("")}
 <hr>
 ${d.totals.map((t) => row(esc(t.label), formatMoney(t.value), t.strong ? "strong" : "")).join("")}
 ${d.payments?.length ? `<hr>${d.payments.map((p) => row(esc(p.label), formatMoney(p.value))).join("")}` : ""}
 ${d.note ? `<hr><div class="small">${esc(d.note)}</div>` : ""}
-<hr><div class="c small">${esc(d.venue.footer)}</div><div class="c small">dotcowork.space</div>
+<hr><div class="c small">${esc(d.venue.footer)}</div><div class="c small">dotswork.space</div>
 </body></html>`;
 }
 

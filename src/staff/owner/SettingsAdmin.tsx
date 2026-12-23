@@ -8,7 +8,15 @@ import { errorCode, rpc, supabase } from "@/lib/supabase";
 import type { BundlePlan, HappyHour, Mode, Place, Settings } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, SectionTitle, Select, Sheet, Toggle, cx, useToast } from "@/components/ui";
 import { refresh } from "../store";
+import { customerOrigin } from "@/lib/site";
 import { useOnline, useSnap } from "../hooks";
+import { NavSection, SectionNav } from "../SectionNav";
+import { VoiceAdmin } from "./VoiceAdmin";
+
+const SECTIONS = [
+  ["set-general", "st.general"], ["set-qr", "qr.title"], ["set-modes", "st.modes"], ["set-prices", "st.roomPrices"],
+  ["set-bundles", "bu.title"], ["set-happy", "hh.title"], ["set-places", "st.places"], ["set-voice", "vo.title"],
+] as const;
 
 export function SettingsAdmin() {
   const { t } = useI18n();
@@ -16,13 +24,15 @@ export function SettingsAdmin() {
   return (
     <div className="grid gap-6">
       {!online ? <p className="text-busy font-semibold">{t("m.onlineOnly")}</p> : null}
-      <GeneralSettingsKeyed />
-      <PrintQrs />
-      <ModesSettings />
-      <RoomPrices />
-      <BundlePlans />
-      <HappyHours />
-      <PlacesSettings />
+      <SectionNav label={t("s.nav.settings")} items={SECTIONS.map(([id, k]) => ({ id, label: t(k) }))} />
+      <NavSection id="set-general"><GeneralSettingsKeyed /></NavSection>
+      <NavSection id="set-qr"><PrintQrs /></NavSection>
+      <NavSection id="set-modes"><ModesSettings /></NavSection>
+      <NavSection id="set-prices"><RoomPrices /></NavSection>
+      <NavSection id="set-bundles"><BundlePlans /></NavSection>
+      <NavSection id="set-happy"><HappyHours /></NavSection>
+      <NavSection id="set-places"><PlacesSettings /></NavSection>
+      <NavSection id="set-voice"><VoiceAdmin /></NavSection>
     </div>
   );
 }
@@ -62,11 +72,13 @@ function GeneralSettings() {
   async function save() {
     setBusy(true);
     const row = {
-      venue_name: v.venue_name.trim() || "dot", venue_address: v.venue_address.trim(), venue_whatsapp: v.venue_whatsapp.trim(),
+      venue_name: v.venue_name.trim() || "dots", venue_address: v.venue_address.trim(), venue_whatsapp: v.venue_whatsapp.trim(),
       receipt_footer_ar: v.receipt_footer_ar.trim(), receipt_footer_en: v.receipt_footer_en.trim(),
       min_session_minutes: Number(v.min_session_minutes) || 0, billing_step_minutes: Math.max(1, Number(v.billing_step_minutes) || 1),
-      grace_minutes: Number(v.grace_minutes) || 0, day_rollover_hour: Number(v.day_rollover_hour) || 0, booking_warning_minutes: Number(v.booking_warning_minutes) || 0,
+      grace_minutes: Number(v.grace_minutes) || 0,
+      open_time: v.open_time || null, close_time: v.close_time || null, day_rollover_hour: Number(v.day_rollover_hour) || 0, booking_warning_minutes: Number(v.booking_warning_minutes) || 0,
       staff_discount_max_percent: Number(v.staff_discount_max_percent) || 0, staff_discount_max_amount: Number(v.staff_discount_max_amount) || 0,
+      vip_time_pct: Math.min(100, Math.max(0, Number(v.vip_time_pct) || 0)), vip_fnb_pct: Math.min(100, Math.max(0, Number(v.vip_fnb_pct) || 0)),
       google_review_url: (v.google_review_url ?? "").trim(),
       loyalty_every: Math.min(100, Math.max(0, Math.round(Number(v.loyalty_every) || 0))),
       loyalty_reward_minutes: Math.min(1440, Math.max(0, Math.round(Number(v.loyalty_reward_minutes) || 0))),
@@ -97,6 +109,8 @@ function GeneralSettings() {
         <Field label={t("st.venueName")}><Input id="st-name" {...txt("venue_name")} /></Field>
         <Field label={t("st.whatsapp")}><Input id="st-wa" type="tel" {...txt("venue_whatsapp")} /></Field>
         <Field label={t("st.address")} className="sm:col-span-2"><Input id="st-address" {...txt("venue_address")} /></Field>
+        <Field label={t("st.openTime")} hint={t("st.hoursHint")}><Input id="st-open" type="time" value={v.open_time ?? ""} onChange={(e) => setV({ ...v, open_time: e.target.value || null })} /></Field>
+        <Field label={t("st.closeTime")}><Input id="st-close" type="time" value={v.close_time ?? ""} onChange={(e) => setV({ ...v, close_time: e.target.value || null })} /></Field>
         <Field label={t("st.footerAr")}><Input id="st-far" dir="rtl" {...txt("receipt_footer_ar")} /></Field>
         <Field label={t("st.footerEn")}><Input id="st-fen" dir="ltr" {...txt("receipt_footer_en")} /></Field>
       </fieldset>
@@ -112,6 +126,12 @@ function GeneralSettings() {
         <legend className="font-semibold mb-2">{t("st.discountCaps")}</legend>
         <Field label={t("st.maxPercent")}><Input id="st-pct" numeric {...num("staff_discount_max_percent")} /></Field>
         <Field label={t("st.maxAmount")}><Input id="st-amt" numeric {...num("staff_discount_max_amount")} /></Field>
+      </fieldset>
+      <fieldset className="grid gap-3 sm:grid-cols-3">
+        <legend className="font-semibold mb-2">{t("vip.settings")}</legend>
+        <p className="text-sm text-muted sm:col-span-3">{t("vip.settingsHint")}</p>
+        <Field label={t("vip.timePct")}><Input id="st-vip-time" numeric {...num("vip_time_pct")} /></Field>
+        <Field label={t("vip.fnbPct")}><Input id="st-vip-fnb" numeric {...num("vip_fnb_pct")} /></Field>
       </fieldset>
       <fieldset className="grid gap-3 sm:grid-cols-3">
         <legend className="font-semibold mb-2">{t("st.growth")}</legend>
@@ -137,16 +157,26 @@ function BundlePlans() {
   const [edit, setEdit] = useState<Partial<BundlePlan> | null>(null);
   const plans = snap.bundle_plans ?? [];
   const modeName = (id: string | null | undefined) => (id ? n(snap.modes.find((m) => m.id === id)) : t("bu.anyMode"));
+  const kindName = (k: BundlePlan["place_kind"]) => (k === "area" ? t("ms.kindArea") : k === "room" ? t("ms.kindRoom") : t("ms.kindAny"));
   return (
     <Card className="p-4 grid gap-3">
-      <SectionTitle action={<Button size="sm" variant="accent" disabled={!online} onClick={() => setEdit({ name_ar: "", name_en: "", hours: 10, price: 0, valid_days: 30, mode_id: null, sort: plans.length + 1, active: true })}>{t("bu.new")}</Button>}>{t("bu.title")}</SectionTitle>
-      <p className="text-sm text-muted">{t("bu.hint")}</p>
+      <SectionTitle
+        action={
+          <span className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant="accent" disabled={!online} onClick={() => setEdit({ name_ar: "", name_en: "", hours: 10, price: 0, valid_days: 30, mode_id: null, sort: plans.length + 1, active: true, unlimited: false, place_kind: null })}>{t("bu.new")}</Button>
+            <Button size="sm" variant="accent" disabled={!online} data-new-pass onClick={() => setEdit({ name_ar: "", name_en: "", hours: 1, price: 0, valid_days: 30, mode_id: null, sort: plans.length + 1, active: true, unlimited: true, place_kind: "area" })}>{t("ms.new")}</Button>
+          </span>
+        }
+      >
+        {t("bu.titleAll")}
+      </SectionTitle>
+      <p className="text-sm text-muted">{t("bu.hint")} {t("ms.hint")}</p>
       <div className="divide-y-2 divide-line">
         {plans.map((b) => (
           <div key={b.id} className={cx("flex flex-wrap items-center justify-between gap-2 py-2", b.active === false && "opacity-50")}>
             <span className="grid">
-              <span className="font-semibold">{n(b)}</span>
-              <span className="text-xs text-muted"><span className="num">{b.hours}</span> h · {modeName(b.mode_id)} · <span className="num">{b.valid_days}</span> {t("bu.validDays")}</span>
+              <span className="font-semibold">{n(b)} {b.unlimited ? <Pill tone="accent">{t("ms.pass")}</Pill> : null}</span>
+              <span className="text-xs text-muted">{b.unlimited ? t("ms.unlimited") : <><span className="num">{b.hours}</span> h</>} · {modeName(b.mode_id)} · {kindName(b.place_kind)} · <span className="num">{b.valid_days}</span> {t("bu.validDays")}</span>
             </span>
             <span className="flex items-center gap-2">
               <span className="num font-bold">{money(b.price)}</span>
@@ -156,9 +186,10 @@ function BundlePlans() {
         ))}
       </div>
       {edit ? (
-        <Sheet open onClose={() => setEdit(null)} title={edit.id ? n(edit as BundlePlan) : t("bu.new")} footer={<Button variant="primary" disabled={!edit.name_ar?.trim() || !edit.name_en?.trim() || !(Number(edit.hours) > 0)} onClick={async () => {
+        <Sheet open onClose={() => setEdit(null)} title={edit.id ? n(edit as BundlePlan) : t("bu.new")} footer={<Button variant="primary" disabled={!edit.name_ar?.trim() || !edit.name_en?.trim() || !(edit.unlimited || Number(edit.hours) > 0)} onClick={async () => {
           const row = {
-            name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hours: Number(edit.hours) || 0, price: Number(edit.price) || 0,
+            name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hours: edit.unlimited ? 1 : Number(edit.hours) || 0, price: Number(edit.price) || 0,
+            unlimited: !!edit.unlimited, place_kind: edit.place_kind || null,
             valid_days: Math.min(730, Math.max(1, Number(edit.valid_days) || 30)), mode_id: edit.mode_id || null, sort: Number(edit.sort) || 0, active: edit.active !== false,
           };
           if (await after(edit.id ? supabase().from("bundle_plans").update(row).eq("id", edit.id) : supabase().from("bundle_plans").insert(row))) setEdit(null);
@@ -166,7 +197,7 @@ function BundlePlans() {
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t("m.nameAr")}><Input id="bu-ar" dir="rtl" value={edit.name_ar ?? ""} onChange={(e) => setEdit({ ...edit, name_ar: e.target.value })} placeholder="باقة ١٠ ساعات" /></Field>
             <Field label={t("m.nameEn")}><Input id="bu-en" dir="ltr" value={edit.name_en ?? ""} onChange={(e) => setEdit({ ...edit, name_en: e.target.value })} placeholder="10-hour pack" /></Field>
-            <Field label={t("bu.hours")}><Input id="bu-hours" numeric value={String(edit.hours ?? "")} onChange={(e) => setEdit({ ...edit, hours: e.target.value as unknown as number })} /></Field>
+            {edit.unlimited ? null : <Field label={t("bu.hours")}><Input id="bu-hours" numeric value={String(edit.hours ?? "")} onChange={(e) => setEdit({ ...edit, hours: e.target.value as unknown as number })} /></Field>}
             <Field label={t("bu.price")}><Input id="bu-price" numeric value={String(edit.price ?? "")} onChange={(e) => setEdit({ ...edit, price: e.target.value as unknown as number })} /></Field>
             <Field label={t("bu.validDays")}><Input id="bu-days" numeric value={String(edit.valid_days ?? "")} onChange={(e) => setEdit({ ...edit, valid_days: e.target.value as unknown as number })} /></Field>
             <Field label={t("bu.mode")}>
@@ -175,7 +206,15 @@ function BundlePlans() {
                 {snap.modes.filter((m) => m.active).map((m) => <option key={m.id} value={m.id}>{n(m)}</option>)}
               </Select>
             </Field>
+            <Field label={t("ms.kind")}>
+              <Select id="bu-kind" value={edit.place_kind ?? ""} onChange={(e) => setEdit({ ...edit, place_kind: (e.target.value || null) as BundlePlan["place_kind"] })}>
+                <option value="">{t("ms.kindAny")}</option>
+                <option value="area">{t("ms.kindArea")}</option>
+                <option value="room">{t("ms.kindRoom")}</option>
+              </Select>
+            </Field>
           </div>
+          <Toggle checked={!!edit.unlimited} onChange={(x) => setEdit({ ...edit, unlimited: x })} label={t("ms.unlimitedToggle")} />
           <Toggle checked={edit.active !== false} onChange={(x) => setEdit({ ...edit, active: x })} label={t("st.active")} />
         </Sheet>
       ) : null}
@@ -275,7 +314,7 @@ function ModesSettings() {
       <div className="divide-y-2 divide-line">
         {snap.modes.map((m) => (
           <div key={m.id} className={cx("flex items-center justify-between gap-2 py-2", !m.active && "opacity-50")}>
-            <span className="grid"><span className="font-semibold">{n(m)}</span><span className="text-xs text-muted">{t(m.place_scope === "area" ? "md.areas" : m.place_scope === "all" ? "md.both" : "md.rooms")}</span></span>
+            <span className="grid"><span className="font-semibold">{n(m)}</span><span className="text-xs text-muted">{t(m.place_scope === "area" ? "md.areas" : m.place_scope === "all" ? "md.both" : "md.rooms")}{m.staff_only ? ` · ${t("md.staffOnlyShort")}` : ""}</span></span>
             <span className="flex items-center gap-2">
               <span className="num">{money(m.hourly_rate)}{t("common.perHour")}</span>
               <Button size="sm" disabled={!online} onClick={() => setEdit(m)}>{t("common.edit")}</Button>
@@ -285,7 +324,7 @@ function ModesSettings() {
       </div>
       {edit ? (
         <Sheet open onClose={() => setEdit(null)} title={edit.id ? n(edit as Mode) : t("st.newMode")} footer={<Button variant="primary" disabled={!edit.name_ar?.trim() || !edit.name_en?.trim()} onClick={async () => {
-          const row = { name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hourly_rate: Number(edit.hourly_rate) || 0, sort: Number(edit.sort) || 0, active: !!edit.active, place_scope: edit.place_scope ?? "room" };
+          const row = { name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hourly_rate: Number(edit.hourly_rate) || 0, sort: Number(edit.sort) || 0, active: !!edit.active, place_scope: edit.place_scope ?? "room", staff_only: !!edit.staff_only };
           if (await after(edit.id ? supabase().from("room_modes").update(row).eq("id", edit.id) : supabase().from("room_modes").insert(row))) setEdit(null);
         }}>{t("common.save")}</Button>}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -302,6 +341,7 @@ function ModesSettings() {
             </Field>
           </div>
           <Toggle checked={!!edit.active} onChange={(x) => setEdit({ ...edit, active: x })} label={t("st.active")} />
+          <Toggle checked={!!edit.staff_only} onChange={(x) => setEdit({ ...edit, staff_only: x })} label={t("md.staffOnly")} />
         </Sheet>
       ) : null}
     </Card>
@@ -390,7 +430,7 @@ function RoomPrices() {
   );
 }
 
-const orderUrl = (token: string) => `${location.origin}/menu?t=${token}`;
+const orderUrl = (token: string) => `${customerOrigin()}/menu?t=${token}`;
 
 function PlacesSettings() {
   const { t, n, lang } = useI18n();
@@ -404,7 +444,7 @@ function PlacesSettings() {
   const places = [...snap.places].sort((a, b) => a.kind.localeCompare(b.kind) || a.sort - b.sort);
 
   function printQrs() {
-    printQrCards(places.filter((p) => p.active && p.qr_token).map((p) => placeCard({ ...p, qr_token: p.qr_token! }, location.origin)), lang);
+    printQrCards(places.filter((p) => p.active && p.qr_token).map((p) => placeCard({ ...p, qr_token: p.qr_token! }, customerOrigin())), lang);
   }
 
   return (
@@ -425,7 +465,7 @@ function PlacesSettings() {
             </span>
             <span className="flex items-center gap-2">
               {p.qr_token ? <a className="num text-xs underline text-muted" href={orderUrl(p.qr_token)} target="_blank" rel="noreferrer">/menu?t={p.qr_token}</a> : null}
-              {p.qr_token && p.active ? <Button size="sm" onClick={() => printQrCards([placeCard({ ...p, qr_token: p.qr_token! }, location.origin)], lang)}>{t("qr.print")}</Button> : null}
+              {p.qr_token && p.active ? <Button size="sm" onClick={() => printQrCards([placeCard({ ...p, qr_token: p.qr_token! }, customerOrigin())], lang)}>{t("qr.print")}</Button> : null}
               <Button size="sm" disabled={!online} onClick={() => setConfirmRegen(p)}>{t("st.regenQr")}</Button>
               <Button size="sm" disabled={!online} onClick={() => setEdit(p)}>{t("common.edit")}</Button>
             </span>

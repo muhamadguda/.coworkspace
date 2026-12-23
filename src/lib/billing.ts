@@ -233,6 +233,11 @@ export function splitEqual(fee: number, billIds: string[]): { bill_id: string; a
  * minimum/rounding minutes at the last mode) up to the balance. A bundle tied to a mode
  * only covers minutes in that mode. Returns the minutes used and their value.
  */
+/** Balance given to an unlimited membership pass (matches the server: 10M minutes, about 19 years). */
+export const UNLIMITED_MINUTES = 10_000_000;
+/** True for a membership pass balance: nothing this big comes from hours bought. */
+export const isUnlimitedBalance = (minutesLeft: number) => minutesLeft >= 1_000_000;
+
 export function bundleCredit(fee: Pick<RoomFee, "lines" | "extraMinutes" | "extraRate" | "extraAmount" | "fee">, balanceMinutes: number, modeId: string | null) {
   let left = Math.max(0, balanceMinutes);
   let minutes = 0;
@@ -284,4 +289,25 @@ export function businessDay(at: Date | string, rolloverHour: number): string {
   }).formatToParts(new Date(ms));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+const nextDay = (d: string) => {
+  const t = new Date(`${d}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString().slice(0, 10);
+};
+
+/**
+ * Business day, where a cash day closed early ends at its close: anything later belongs to the next day.
+ * Mirrors public.business_day(). `days` are the cash days the device knows about.
+ */
+export function businessDayAt(at: Date | string, rolloverHour: number, days: ({ business_day: string; closed_at: string | null } | null | undefined)[]): string {
+  const ms = typeof at === "string" ? Date.parse(at) : at.getTime();
+  let d = businessDay(at, rolloverHour);
+  for (let i = 0; i < 3; i++) {
+    const c = days.find((x) => x?.business_day === d)?.closed_at;
+    if (!c || ms <= Date.parse(c)) break;
+    d = nextDay(d);
+  }
+  return d;
 }

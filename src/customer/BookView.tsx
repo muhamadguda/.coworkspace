@@ -2,38 +2,24 @@
 
 import { useMemo, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
-import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
+import { errorCode, isNetworkError, rpcNewest } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { isOpenBooking, modeFits, rateFor } from "@/lib/pricing";
 import type { Catalog } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, Segmented, Select, SectionTitle, Sheet, StatusDot, Textarea } from "@/components/ui";
 import { getIdentity, setIdentity } from "./local";
+import { bindDevice, codeFor } from "./devicePass";
+import { cairoDay, cairoToIso } from "@/lib/cairoTime";
 import { NotifyButton } from "@/components/NotifyButton";
 
-// Builds an ISO timestamp from a Cairo wall-clock date + time.
-function cairoToIso(date: string, time: string): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const [hh, mm] = time.split(":").map(Number);
-  const guess = Date.UTC(y, m - 1, d, hh, mm);
-  const offsetMin = (ms: number) => {
-    const p = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Cairo", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms));
-    const g = (t: string) => Number(p.find((x) => x.type === t)?.value);
-    return (Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute")) - ms) / 60000;
-  };
-  return new Date(guess - offsetMin(guess) * 60000).toISOString();
-}
-
-function cairoToday(offsetDays = 0) {
-  const d = new Date(Date.now() + offsetDays * 86400000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-}
+const cairoToday = (offsetDays = 0) => cairoDay(offsetDays);
 
 export function BookView({ catalog }: { catalog: Catalog }) {
   const { t, n, money, time, date, dur } = useI18n();
   const errText = useErrorText();
   const rooms = catalog.places.filter((p) => p.kind === "room");
   const [roomId, setRoomId] = useState(rooms[0]?.id ?? "");
-  const roomModes = catalog.modes.filter((m) => modeFits(m, "room"));
+  const roomModes = catalog.modes.filter((m) => modeFits(m, "room") && !m.staff_only);
   const [modeId, setModeId] = useState(roomModes[0]?.id ?? "");
   const [day, setDay] = useState(cairoToday());
   const [clock, setClock] = useState("18:00");
@@ -41,6 +27,9 @@ export function BookView({ catalog }: { catalog: Catalog }) {
   const [group, setGroup] = useState("");
   const [phone, setPhone] = useState(() => getIdentity().phone);
   const [name, setName] = useState(() => getIdentity().name);
+  // A phone that already has an account needs its code, so nobody can book in someone else's name.
+  const [code, setCode] = useState(() => getIdentity().code);
+  const [askCode, setAskCode] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +43,7 @@ export function BookView({ catalog }: { catalog: Catalog }) {
     setError(null);
     try {
       const open = duration === "open";
-      const res = await rpc<{ booking_id: string; customer_code: string | null }>("customer_book2", {
+      const args = {
         p_phone: normalizePhone(phone),
         p_name: name.trim(),
         p_place_id: roomId,
@@ -64,12 +53,17 @@ export function BookView({ catalog }: { catalog: Catalog }) {
         p_open: open,
         p_group_size: group ? Number(group) : null,
         p_note: note.trim(),
-      });
+      };
+      const sentCode = (await codeFor(phone, askCode ? code : null)) || null;
+      const res = await rpcNewest<{ booking_id: string; customer_code: string | null }>("customer_book3", { ...args, p_code: sentCode }, "customer_book2", args);
+      bindDevice(phone, res.customer_code ?? sentCode);
       const prev = getIdentity();
-      setIdentity({ phone: normalizePhone(phone), code: res.customer_code ?? (prev.phone === normalizePhone(phone) ? prev.code : ""), name: name.trim() || prev.name });
+      setIdentity({ phone: normalizePhone(phone), code: res.customer_code ?? sentCode ?? (prev.phone === normalizePhone(phone) ? prev.code : ""), name: name.trim() || prev.name });
       setDone({ code: res.customer_code, bookingId: res.booking_id });
     } catch (e) {
-      setError(errText(isNetworkError(e) ? "network" : errorCode(e)));
+      const c = isNetworkError(e) ? "network" : errorCode(e);
+      setError(errText(c));
+      if (c === "code_required") setAskCode(true);
     } finally {
       setBusy(false);
     }
@@ -150,6 +144,15 @@ export function BookView({ catalog }: { catalog: Catalog }) {
           <Field label={t("common.phone")}>
             <Input id="book-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
           </Field>
+          {askCode ? (
+            <Field label={t("common.code")}>
+              <Input id="book-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoComplete="off" />
+            </Field>
+          ) : (
+            <button type="button" className="text-sm font-semibold underline justify-self-start" onClick={() => setAskCode(true)}>
+              {t("c.useCode")}
+            </button>
+          )}
           <Field label={t("common.nameOptional")}>
             <Input id="book-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" />
           </Field>
@@ -161,7 +164,7 @@ export function BookView({ catalog }: { catalog: Catalog }) {
           <Textarea id="book-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2} />
         </Field>
         {error ? <p className="text-busy font-semibold text-sm">{error}</p> : null}
-        <Button variant="accent" size="lg" busy={busy} disabled={!roomId || !modeId || !isValidPhone(phone)} onClick={submit}>
+        <Button variant="accent" size="lg" busy={busy} disabled={!roomId || !modeId || !isValidPhone(phone) || (askCode && code.trim() !== "" && !/^\d{6}$/.test(code.trim()))} onClick={submit}>
           {t("c.book.send")}
         </Button>
       </Card>

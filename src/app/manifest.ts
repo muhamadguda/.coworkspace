@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "dot · co-working & café",
-    short_name: "dot",
-    description: "Order, check your bill, and book a room at dot.",
+    name: "dots · co-working & café",
+    short_name: "dots",
+    description: "Order, check your bill, and book a space at dots.",
     id: "/menu",
     start_url: "/menu",
     scope: "/",
@@ -21,7 +21,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "المنيو · Menu", short_name: "Menu", url: "/menu", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "زيارتي · My visit", short_name: "My visit", url: "/menu?tab=bill", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "احجز ورك سبيس · Book a workspace", short_name: "Book", url: "/menu?tab=book", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "احجز مساحة · Book a space", short_name: "Book", url: "/menu?tab=book", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };
 }

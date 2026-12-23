@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { El_Messiri, IBM_Plex_Mono, IBM_Plex_Sans_Arabic } from "next/font/google";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Providers } from "@/components/Providers";
 
 const messiri = El_Messiri({ variable: "--font-messiri", subsets: ["arabic", "latin"], weight: ["500", "700"] });
@@ -9,13 +10,13 @@ const plexAr = IBM_Plex_Sans_Arabic({ variable: "--font-plex-ar", subsets: ["ara
 const plexMono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["500", "600"] });
 
 export const metadata: Metadata = {
-  title: { default: "dot · co-working & café", template: "%s · dot" },
-  description: "dot co-working space and café: order from your table, check your bill, book a room.",
-  applicationName: "dot",
-  metadataBase: new URL("https://dotcowork.space"),
-  appleWebApp: { capable: true, title: "dot", statusBarStyle: "default" },
-  keywords: ["co-working", "coworking space", "café", "study space", "meeting room", "PlayStation", "مساحة عمل", "كوورك", "مذاكرة", "قاعة اجتماعات", "dot"],
-  openGraph: { siteName: "dot", type: "website", locale: "ar_EG", alternateLocale: ["en_US"], url: "https://dotcowork.space" },
+  title: { default: "dots · co-working & café", template: "%s · dots" },
+  description: "dots co-working space and café: order from your table, check your bill, book a space.",
+  applicationName: "dots",
+  metadataBase: new URL("https://www.dotswork.space"),
+  appleWebApp: { capable: true, title: "dots", statusBarStyle: "default" },
+  keywords: ["co-working", "coworking space", "café", "study space", "meeting space", "lecture space", "مساحة عمل", "كوورك", "مذاكرة", "قاعة اجتماعات", "dots"],
+  openGraph: { siteName: "dots", type: "website", locale: "ar_EG", alternateLocale: ["en_US"], url: "https://www.dotswork.space" },
   twitter: { card: "summary_large_image" },
   formatDetection: { telephone: false },
 };
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full">
         <Providers>{children}</Providers>
         <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

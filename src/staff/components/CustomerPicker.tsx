@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import type { Customer } from "@/lib/types";
-import { Button, Field, Input, Pill } from "@/components/ui";
+import { Button, Field, Input, Pill, VipCrown } from "@/components/ui";
 import { openBillOfCustomer, placeById, searchCustomers } from "../derive";
 import { dispatch, uuid } from "../store";
 import { useSnap } from "../hooks";
@@ -59,7 +59,7 @@ function CustomerRow({ c, onPick, openAt, money }: { c: Customer; onPick: () => 
     <li>
       <button type="button" onClick={onPick} className="w-full text-start flex items-center justify-between gap-2 border-2 border-line hover:border-strong rounded-[2px] px-3 py-2 bg-surface">
         <span className="grid min-w-0">
-          <span className="font-semibold truncate">{c.name || "—"}</span>
+          <span className="font-semibold truncate">{c.name || "—"} <VipCrown c={c} /></span>
           <span className="num text-sm text-muted">{c.phone}{c.code ? ` · ${c.code}` : ""}</span>
         </span>
         <span className="flex flex-col items-end gap-1">

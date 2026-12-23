@@ -3,6 +3,7 @@
 // Printing QR codes. Print only: nothing here edits places or settings, so staff can use it too.
 import { placeCard, printQrCards, wifiCard, type QrCard } from "@/lib/qrPrint";
 import { useI18n } from "@/lib/i18n";
+import { customerOrigin } from "@/lib/site";
 import { Button, Card, Pill, SectionTitle } from "@/components/ui";
 import { useSnap } from "../hooks";
 
@@ -11,7 +12,7 @@ export function PrintQrs({ staff = false }: { staff?: boolean }) {
   const { t, lang } = useI18n();
   const snap = useSnap();
   const st = snap.settings;
-  const o = typeof location === "undefined" ? "https://dotcowork.space" : location.origin;
+  const o = customerOrigin();
   const notSet = staff ? t("qr.setFirstOwner") : t("qr.setFirst");
   const items: { key: string; label: string; hint: string; card: QrCard | null }[] = [
     { key: "menu", label: t("qr.menu"), hint: "/menu", card: { value: `${o}/menu`, titleAr: "المنيو", titleEn: "Menu", ctaAr: "امسح واطلب", ctaEn: "Scan to order" } },
@@ -44,7 +45,7 @@ function StationQrs() {
   const { t, n, lang } = useI18n();
   const snap = useSnap();
   const places = snap.places.filter((p) => p.active && p.qr_token).sort((a, b) => a.kind.localeCompare(b.kind) || a.sort - b.sort);
-  const card = (p: (typeof places)[number]) => placeCard({ ...p, qr_token: p.qr_token! }, location.origin);
+  const card = (p: (typeof places)[number]) => placeCard({ ...p, qr_token: p.qr_token! }, customerOrigin());
   return (
     <Card className="p-4 grid gap-3">
       <SectionTitle action={<Button size="sm" disabled={!places.length} onClick={() => printQrCards(places.map(card), lang)}>{t("st.printQr")}</Button>}>{t("qr.stations")}</SectionTitle>

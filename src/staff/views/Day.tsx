@@ -6,14 +6,19 @@ import { round2 } from "@/lib/billing";
 import { Button, Card, Field, Input, SectionTitle, Textarea, cx, useToast } from "@/components/ui";
 import { currentBusinessDay, dayStats } from "../derive";
 import { dispatch, uuid } from "../store";
-import { useNow, useSnap } from "../hooks";
+import { useIsOwner, useNow, useSnap } from "../hooks";
+import { TillCard, TillList } from "../components/TillSheets";
+import { openTill } from "@/lib/till";
 import { printDayReport } from "../receipts";
 
 export function DayView() {
   const { t, money, time, lang } = useI18n();
   const toast = useToast();
   const snap = useSnap();
+  const isOwner = useIsOwner();
   const now = useNow(30000);
+  const hasTill = !!openTill(snap);
+  const usesTills = (snap.tills ?? []).length > 0;
   const day = currentBusinessDay(snap, now);
   const st = dayStats(snap, day);
   const [outAmount, setOutAmount] = useState("");
@@ -37,6 +42,8 @@ export function DayView() {
           <Row label={t("co.instapay")} value={money(st.byMethod.instapay)} />
           <Row label={t("co.vf_cash")} value={money(st.byMethod.vf_cash)} />
           <Row label={t("common.total")} value={money(st.total)} strong />
+          <Row label={t("d.payLater")} value={money(st.payLater)} />
+          {st.takeaway.count ? <Row label={`${t("bl.takeawayDay")} (${st.takeaway.count})`} value={money(st.takeaway.total)} /> : null}
         </div>
         {cd?.closed_at ? (
           <p className="font-semibold text-free">{t("d.closed")} · {t("d.counted")} <span className="num">{money(cd.closing_counted)}</span></p>
@@ -44,6 +51,7 @@ export function DayView() {
       </Card>
 
       <div className="grid gap-5">
+        {hasTill ? <TillCard /> : null}
         <Card className="p-4 grid gap-3">
           <SectionTitle>{t("d.addCashOut")}</SectionTitle>
           <div className="grid gap-2 sm:grid-cols-[8rem_1fr_auto] items-end">
@@ -73,8 +81,10 @@ export function DayView() {
           ) : null}
         </Card>
 
+        {isOwner && usesTills ? <TillList day={day} /> : null}
+        {!usesTills || isOwner ? (
         <Card className="p-4 grid gap-3">
-          <SectionTitle>{t("d.close")}</SectionTitle>
+          <SectionTitle>{usesTills ? t("d.ownerClose") : t("d.close")}</SectionTitle>
           <Field label={t("d.counted")}>
             <Input id="close-counted" numeric value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="0" />
           </Field>
@@ -94,6 +104,7 @@ export function DayView() {
             <Button onClick={() => printDayReport(snap, day, lang, t, counted !== "" ? round2(Number(counted)) : undefined)}>{t("d.printReport")}</Button>
           </div>
         </Card>
+        ) : null}
       </div>
     </div>
   );

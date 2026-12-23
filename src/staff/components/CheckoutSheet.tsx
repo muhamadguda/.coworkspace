@@ -3,14 +3,17 @@
 import { useMemo, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { billTotals, discountWithinCap, round2 } from "@/lib/billing";
-import { errorCode, isNetworkError } from "@/lib/supabase";
+import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
 import { normalizePhone } from "@/lib/phone";
 import type { Bill, PayMethod } from "@/lib/types";
-import { Button, Field, Input, Segmented, Sheet, Toggle, cx, useToast } from "@/components/ui";
-import { billItemsTotal, customerById, itemsOf, ordersOfBill } from "../derive";
+import { Button, Field, Input, Segmented, Sheet, Toggle, VipCrown, cx, useToast } from "@/components/ui";
+import { billItemsTotal, customerById, itemsOf, ordersOfBill, paidOnBill } from "../derive";
+import { billVipOff } from "../reducer";
+import { pct, vipWins } from "@/lib/vip";
 import { dispatch, dispatchOnline, getState, uuid } from "../store";
 import { useIsOwner, useOnline, useSnap } from "../hooks";
 import { printBill, whatsappBill } from "../receipts";
+import { isTakeaway, whoLabel } from "@/lib/takeaway";
 
 const METHODS: PayMethod[] = ["cash", "instapay", "vf_cash"];
 
@@ -28,8 +31,15 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
   const [discKind, setDiscKind] = useState<"none" | "amount" | "percent">("none");
   const [discValue, setDiscValue] = useState("");
   const [discReason, setDiscReason] = useState("");
+  const [vCode, setVCode] = useState("");
+  const [voucher, setVoucher] = useState<{ code: string; kind: "amount" | "percent"; value: number; min_bill: number } | null>(null);
+  const [vBusy, setVBusy] = useState(false);
+  const [vError, setVError] = useState<string | null>(null);
   const [amounts, setAmounts] = useState<Record<PayMethod, string>>({ cash: "", instapay: "", vf_cash: "" });
-  const [payLater, setPayLater] = useState(false);
+  const [payLaterOn, setPayLater] = useState(false);
+  // No phone, no debt: a takeaway bill is paid in full (the server refuses pay later too).
+  const noPhone = isTakeaway(cust);
+  const payLater = payLaterOn && !noPhone;
   const [cashGiven, setCashGiven] = useState("");
   const [ownerPhone, setOwnerPhone] = useState("");
   const [ownerPw, setOwnerPw] = useState("");
@@ -38,19 +48,44 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const tot = billTotals(items, bill.room_fee_share, { kind: discKind === "none" ? null : discKind, value: Number(discValue) || 0 });
+  const typed = voucher
+    ? billTotals(items, bill.room_fee_share, { kind: voucher.kind, value: voucher.value })
+    : billTotals(items, bill.room_fee_share, { kind: discKind === "none" ? null : discKind, value: Number(discValue) || 0 });
+  // VIP: automatic. The bigger discount wins; VIP and a typed discount or voucher never add up (the server does the same).
+  const vip = billVipOff(snap, bill);
+  const vipOn = vipWins(vip, typed.discountAmount);
+  const tot = vipOn ? billTotals(items, bill.room_fee_share, { kind: "amount", value: vip!.total }) : typed;
+  const vShort = !!voucher && !vipOn && tot.subtotal < voucher.min_bill;
+  // A reopened bill keeps what was paid: only the difference is due, and any excess goes back.
+  const paidBefore = paidOnBill(snap, bill.id);
+  const refund = paidBefore > tot.total + 0.009 ? round2(paidBefore - tot.total) : 0;
+  const due = refund > 0 ? 0 : round2(tot.total - paidBefore);
   const paid = round2(METHODS.reduce((a, m) => a + (Number(amounts[m]) || 0), 0));
-  const remaining = round2(tot.total - paid);
+  const remaining = round2(due - paid);
   const laterAmount = payLater && remaining > 0 ? remaining : 0;
   const overpaid = remaining < -0.001;
   const outstanding = cust?.outstanding ?? 0;
   const limit = cust?.debt_limit ?? 0;
   const overLimit = laterAmount > 0 && outstanding + laterAmount > limit + 0.009;
-  const overCap = tot.discountAmount > 0 && !discountWithinCap(tot, snap.settings);
+  const overCap = !voucher && !vipOn && tot.discountAmount > 0 && !discountWithinCap(tot, snap.settings);
   const needsOwner = !isOwner && (overLimit || overCap);
   const cashChange = cashGiven ? round2((Number(cashGiven) || 0) - (Number(amounts.cash) || 0)) : 0;
-  const balanced = Math.abs(paid + laterAmount - tot.total) < 0.005;
-  const canSubmit = balanced && !overpaid && !pendingNew && (tot.discountAmount === 0 || discReason.trim()) && (!needsOwner || (ownerPhone && ownerPw && online));
+  const balanced = refund > 0 ? paid === 0 && laterAmount === 0 : Math.abs(paid + laterAmount - due) < 0.005;
+  const canSubmit = balanced && !overpaid && !pendingNew && !vShort && (!voucher || online) && (voucher || vipOn || tot.discountAmount === 0 || discReason.trim()) && (!needsOwner || (ownerPhone && ownerPw && online));
+
+  async function applyVoucher() {
+    setVBusy(true);
+    setVError(null);
+    try {
+      const v = await rpc<{ code: string; kind: "amount" | "percent"; value: number; min_bill: number }>("staff_check_voucher", { p_code: vCode });
+      setVoucher({ ...v, value: Number(v.value), min_bill: Number(v.min_bill) });
+      setDiscKind("none");
+    } catch (e) {
+      setVError(errText(isNetworkError(e) ? "network" : errorCode(e)));
+    } finally {
+      setVBusy(false);
+    }
+  }
 
   const lines = useMemo(
     () => ordersOfBill(snap, bill.id).filter((o) => o.status === "accepted" || o.status === "served").flatMap((o) => itemsOf(snap, o.id).filter((i) => !i.voided_at)),
@@ -59,7 +94,7 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
 
   function fillRest(m: PayMethod) {
     const others = round2(METHODS.filter((x) => x !== m).reduce((a, x) => a + (Number(amounts[x]) || 0), 0));
-    setAmounts((a) => ({ ...a, [m]: String(Math.max(0, round2(tot.total - others))) }));
+    setAmounts((a) => ({ ...a, [m]: String(Math.max(0, round2(due - others))) }));
   }
 
   async function submit() {
@@ -67,14 +102,18 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
     setError(null);
     const payload = {
       bill_id: bill.id,
-      discount_kind: tot.discountAmount > 0 ? discKind : null,
-      discount_value: tot.discountAmount > 0 ? Number(discValue) : null,
-      discount_reason: tot.discountAmount > 0 ? discReason.trim() : null,
+      // The typed discount or voucher goes as typed; the server lets VIP win when it is bigger.
+      discount_kind: typed.discountAmount > 0 ? (voucher ? voucher.kind : discKind) : null,
+      discount_value: typed.discountAmount > 0 ? (voucher ? voucher.value : Number(discValue)) : null,
+      discount_reason: typed.discountAmount > 0 ? (voucher ? `Voucher ${voucher.code}` : discReason.trim() || (vipOn ? "VIP" : "")) : null,
+      ...(voucher && !vipOn ? { voucher_code: voucher.code } : {}),
       payments: METHODS.filter((m) => (Number(amounts[m]) || 0) > 0).map((m) => ({ id: uuid(), method: m, amount: round2(Number(amounts[m])) })),
       pay_later: laterAmount,
     };
     try {
+      // A voucher is checked and counted on the server, so it needs internet.
       if (needsOwner) await dispatchOnline("checkout", payload, { phone: normalizePhone(ownerPhone), password: ownerPw });
+      else if (voucher && !vipOn) await dispatchOnline("checkout", payload);
       else dispatch("checkout", payload);
       toast(t("co.done"));
       const closed = getState().view?.bills.find((b) => b.id === bill.id);
@@ -95,13 +134,13 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
       open
       onClose={onClose}
       wide
-      title={t("co.title", { name: cust?.name || cust?.phone || "" })}
+      title={<>{t("co.title", { name: whoLabel(cust, t("bl.takeaway"), "") })} <VipCrown c={cust} /></>}
       footer={
         <>
           <Toggle checked={print} onChange={setPrint} label={t("co.autoPrint")} />
-          <Toggle checked={wa} onChange={setWa} label={t("wa.receipt")} />
+          {!isTakeaway(cust) ? <Toggle checked={wa} onChange={setWa} label={t("wa.receipt")} /> : null}
           <Button variant="accent" size="lg" busy={busy} disabled={!canSubmit} onClick={submit}>
-            {t("co.confirm")} · <span className="num">{money(tot.total)}</span>
+            {t("co.confirm")} · <span className="num">{money(due)}</span>
           </Button>
         </>
       }
@@ -124,24 +163,72 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
           <span>{t("common.subtotal")}</span>
           <span className="num">{money(tot.subtotal)}</span>
         </div>
+        {vipOn && vip!.time > 0 ? (
+          <div className="flex justify-between gap-2 text-warn font-semibold" data-vip-time>
+            <span>{t("vip.time", { p: pct(vip!.time_pct) })}</span>
+            <span className="num">− {money(vip!.time)}</span>
+          </div>
+        ) : null}
+        {vipOn && vip!.fnb > 0 ? (
+          <div className="flex justify-between gap-2 text-warn font-semibold" data-vip-fnb>
+            <span>{t("vip.fnb", { p: pct(vip!.fnb_pct) })}</span>
+            <span className="num">− {money(vip!.fnb)}</span>
+          </div>
+        ) : null}
       </div>
+      {vip && vip.total > 0 ? (
+        <p className="text-sm text-muted" data-vip-rule>
+          {vipOn ? (voucher ? t("vip.voucherUnused") : t("vip.wins", { amount: money(vip.total) })) : t("vip.beaten", { amount: money(vip.total) })}
+        </p>
+      ) : null}
 
       <fieldset className="grid gap-2">
+        <legend className="font-semibold mb-1">{t("vc.title")}</legend>
+        {voucher ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-bold num" dir="ltr">{voucher.code}</span>
+            <span className="text-sm">{voucher.kind === "percent" ? `${voucher.value}%` : money(voucher.value)}</span>
+            {typed.discountAmount > 0 ? <span className={cx("text-sm text-muted num", vipOn && "line-through")}>− {money(typed.discountAmount)}</span> : null}
+            <Button size="sm" variant="outline" onClick={() => setVoucher(null)}>{t("vc.remove")}</Button>
+            {vShort ? <p className="text-busy text-sm font-semibold w-full">{t("err.voucher_min_bill")} ({money(voucher.min_bill)})</p> : null}
+            {!online ? <p className="text-busy text-sm font-semibold w-full">{t("vc.online")}</p> : null}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input id="voucher-code" className="w-44 uppercase" dir="ltr" value={vCode} maxLength={24} onChange={(e) => setVCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} onKeyDown={(e) => e.key === "Enter" && vCode.length >= 3 && applyVoucher()} placeholder={t("vc.code")} />
+            <Button size="sm" busy={vBusy} disabled={vCode.length < 3 || !online} onClick={applyVoucher}>{t("vc.apply")}</Button>
+            {vError ? <span className="text-busy text-sm font-semibold">{vError}</span> : null}
+          </div>
+        )}
+      </fieldset>
+
+      {!voucher ? <fieldset className="grid gap-2">
         <legend className="font-semibold mb-1">{t("co.discount")}</legend>
         <Segmented value={discKind} onChange={setDiscKind} options={[{ value: "none", label: t("common.none") }, { value: "amount", label: t("co.discountAmount") }, { value: "percent", label: t("co.discountPercent") }]} />
         {discKind !== "none" ? (
           <div className="grid gap-2 sm:grid-cols-2">
             <Input id="disc-value" numeric value={discValue} onChange={(e) => setDiscValue(e.target.value)} placeholder="0" />
             <Input id="disc-reason" value={discReason} onChange={(e) => setDiscReason(e.target.value)} placeholder={t("co.discountReason")} maxLength={200} />
-            {tot.discountAmount > 0 ? <span className="text-sm text-muted num">− {money(tot.discountAmount)}</span> : null}
+            {typed.discountAmount > 0 ? <span className={cx("text-sm text-muted num", vipOn && "line-through")}>− {money(typed.discountAmount)}</span> : null}
           </div>
         ) : null}
-      </fieldset>
+      </fieldset> : null}
 
       <div className="flex justify-between items-baseline gap-2 border-y-2 border-strong py-2">
         <span className="font-display text-xl font-bold">{t("common.total")}</span>
         <span className="num text-2xl font-bold">{money(tot.total)}</span>
       </div>
+
+      {paidBefore > 0 ? (
+        <div className="grid gap-1 text-sm">
+          <div className="flex justify-between gap-2"><span>{t("co.paidBefore")}</span><span className="num">− {money(paidBefore)}</span></div>
+          {refund > 0 ? (
+            <p className="font-semibold text-warn">{t("co.refund", { amount: money(refund) })}</p>
+          ) : (
+            <div className="flex justify-between gap-2 font-semibold"><span>{t("co.dueNow")}</span><span className="num">{money(due)}</span></div>
+          )}
+        </div>
+      ) : null}
 
       <fieldset className="grid gap-2">
         <legend className="font-semibold mb-1">{t("co.payments")}</legend>
@@ -163,7 +250,8 @@ export function CheckoutSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
           <span>{t("co.remaining")}</span>
           <span className="num">{money(remaining)}</span>
         </div>
-        {remaining > 0 ? (
+        {remaining > 0 && noPhone ? <p className="text-sm text-warn font-semibold" data-no-phone-later>{t("co.noPhoneLater")}</p> : null}
+        {remaining > 0 && !noPhone ? (
           <div className="grid gap-1">
             <Toggle checked={payLater} onChange={setPayLater} label={`${t("co.payLater")} · ${money(remaining)}`} />
             <span className="text-xs text-muted">{t("co.limitInfo", { owed: money(outstanding), limit: money(limit) })}</span>

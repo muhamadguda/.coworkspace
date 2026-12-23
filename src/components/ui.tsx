@@ -76,6 +76,44 @@ export function Input({ className, numeric, onChange, ...rest }: InputHTMLAttrib
   );
 }
 
+/** Search box for long lists: search keyboard, clear button, Arabic or English text. */
+export function SearchInput({ value, onChange, placeholder, className, id }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; id?: string }) {
+  const { t } = useI18n();
+  const label = placeholder ?? t("common.search");
+  return (
+    <div role="search" className={cx("relative w-full sm:max-w-sm", className)}>
+      <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-4-4" />
+      </svg>
+      <input
+        id={id}
+        type="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) {
+            e.preventDefault();
+            onChange("");
+          }
+        }}
+        className={cx(inputCls, "ps-9 pe-10 [&::-webkit-search-cancel-button]:hidden")}
+      />
+      {value ? (
+        <button type="button" aria-label={t("common.clear")} onClick={() => onChange("")} className="absolute end-1 top-1/2 -translate-y-1/2 size-9 grid place-items-center text-muted hover:text-ink">
+          <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...rest} className={cx(inputCls, "h-auto min-h-20 py-2", className)} />;
 }
@@ -161,18 +199,25 @@ export function Empty({ children }: { children: ReactNode }) {
 export function Sheet({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const { t } = useI18n();
+  // Callers pass inline onClose, so it changes every render. Keep it in a ref:
+  // the effect must run only when the sheet opens, or every keystroke / live
+  // refresh in the parent would re-focus the dialog and steal focus from inputs.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    ref.current?.focus();
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -193,7 +238,11 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
             ×
           </button>
         </div>
-        <div className="overflow-y-auto px-4 py-4 grid gap-4">{children}</div>
+        {/* The scroller holds a plain grid: a grid that is itself the height-limited scroller squeezes rows
+            that scroll sideways (overflow-x) to nothing, like the order pad's category tabs. */}
+        <div className="overflow-y-auto min-h-0 px-4 py-4">
+          <div className="grid gap-4">{children}</div>
+        </div>
         {footer ? <div className="border-t-2 border-line px-4 py-3 flex flex-wrap gap-2 justify-end">{footer}</div> : null}
       </div>
     </div>
@@ -204,13 +253,24 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
 export function Logo({ className, light, ink: fixed }: { className?: string; light?: boolean; ink?: string }) {
   const ink = fixed ?? (light ? "var(--bg)" : "var(--strong)");
   return (
-    <svg viewBox="-4 -4 282 158" className={cx("h-7 w-auto", className)} role="img" aria-label="dot">
+    <svg viewBox="-4 -4 362 158" className={cx("h-7 w-auto", className)} role="img" aria-label="dots">
       <path fill={ink} fillRule="evenodd" d="M0,100a50,50 0 1,0 100,0a50,50 0 1,0 -100,0zM20,100a30,30 0 1,1 60,0a30,30 0 1,1 -60,0z" />
       <path fill={ink} d="M80,150V10a10,10 0 0,1 20,0V150z" />
       <path fill={ink} d="M232,150V28a10,10 0 0,1 20,0V150z" />
       <rect fill={ink} x="212" y="52" width="60" height="20" />
+      <path fill="none" stroke={ink} strokeWidth="20" d="M337.3,70A20,20 0 1,0 320,100A20,20 0 1,1 302.7,130" />
       <circle cx="162" cy="100" r="44" fill="var(--accent)" />
     </svg>
+  );
+}
+
+// Staff side: same wordmark plus a gold "staff" tag, so the counter app never looks like the customer site.
+export function StaffLogo({ className }: { className?: string }) {
+  return (
+    <span dir="ltr" className={cx("inline-flex items-center gap-2 h-7", className)}>
+      <Logo className="!h-full" />
+      <span className="self-center rounded-[4px] bg-accent text-accent-ink font-mono font-semibold uppercase tracking-wider text-[11px] leading-none px-1.5 py-1">staff</span>
+    </span>
   );
 }
 
@@ -247,3 +307,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 export const useToast = () => useContext(ToastCtx);
+
+/** VIP crown next to a customer's name. Shows nothing for anyone else (station and takeaway accounts are never VIP). */
+export function VipCrown({ c, className }: { c?: { vip?: boolean | null; phone?: string | null } | null; className?: string }) {
+  const { t } = useI18n();
+  if (!c?.vip || /^(station|takeaway)-/.test(c.phone ?? "")) return null;
+  return (
+    <span data-vip role="img" aria-label={t("vip.crown")} title={t("vip.crown")} className={cx("inline-flex items-center gap-0.5 align-middle shrink-0 text-[0.8em] font-bold leading-none text-warn", className)}>
+      <svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="currentColor" aria-hidden>
+        <path d="M3 7.5l4.5 3.5L12 4l4.5 7L21 7.5 19 18H5L3 7.5zM5 19.5h14V21H5z" />
+      </svg>
+      <span>{t("vip.tag")}</span>
+    </span>
+  );
+}

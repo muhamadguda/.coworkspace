@@ -3,14 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
-import { bundleCredit, computeRoomFee, happyNow, round2, type FeeSettings, type HappyHour } from "@/lib/billing";
+import { bundleCredit, computeRoomFee, happyNow, isUnlimitedBalance, round2, type FeeSettings, type HappyHour } from "@/lib/billing";
 import { wifiQrText } from "@/lib/dotqr";
 import { DotQR } from "@/components/DotQR";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { isOpenBooking } from "@/lib/pricing";
-import type { ChosenOption, OrderStatus } from "@/lib/types";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Toggle, useToast } from "@/components/ui";
+import type { ChosenOption, OptionGroup, OrderStatus } from "@/lib/types";
+import { ChoicePicker, selList, selOf } from "@/components/ChoicePicker";
+import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Sheet, Toggle, VipCrown, useToast } from "@/components/ui";
+import { vipOff } from "@/lib/vip";
 import { getIdentity, setIdentity } from "./local";
+import { bindDevice, codeFor } from "./devicePass";
 
 type BillData = {
   customer: { name: string; phone: string; code: string };
@@ -21,14 +24,14 @@ type BillData = {
     opened_at: string;
     room_fee_share: number;
     place: { kind: "room" | "table" | "area"; name_ar: string; name_en: string } | null;
-    orders: { id: string; status: OrderStatus; created_at: string; items: { name_ar: string; name_en: string; qty: number; unit_price: number; options: ChosenOption[] }[] }[];
+    orders: { id: string; status: OrderStatus; created_at: string; items: { id?: string; name_ar: string; name_en: string; qty: number; unit_price: number; options: ChosenOption[]; groups?: OptionGroup[] }[] }[];
     session: null | {
       id: string; kind: "open" | "fixed"; planned_end: string | null; status: "active" | "ended"; started_at: string; ended_at: string | null; room_fee: number | null; is_booker: boolean; members: number;
       segments: { mode_id: string; rate: number; started_at: string; ended_at: string | null; name_ar: string; name_en: string }[];
     };
   };
   bookings: { id: string; status: "pending" | "confirmed"; starts_at: string; duration_minutes: number; place_ar: string; place_en: string; mode_ar: string; mode_en: string }[];
-  bundles?: { name_ar: string; name_en: string; minutes_left: number; expires_at: string; mode_id: string | null; source: "purchase" | "loyalty" }[];
+  bundles?: { name_ar: string; name_en: string; minutes_left: number; expires_at: string; mode_id: string | null; source: "purchase" | "loyalty"; unlimited?: boolean; place_kind?: "room" | "area" | null }[];
   loyalty?: { visits: number; every: number; reward_minutes: number };
   review_url?: string;
   wifi?: { ssid: string; password: string } | null;
@@ -36,6 +39,8 @@ type BillData = {
   happy_hours?: HappyHour[];
   offers_opt_in?: boolean;
   events?: { id: string; title_ar: string; title_en: string; starts_at: string; seats: number }[];
+  /** VIP rates, and what the food & drinks on the open bill come to (menu lines only). */
+  vip?: { time_pct: number; fnb_pct: number; fnb_total: number } | null;
 };
 
 export function BillView() {
@@ -43,21 +48,31 @@ export function BillView() {
   const errText = useErrorText();
   const [phone, setPhone] = useState(() => getIdentity().phone);
   const [code, setCode] = useState(() => getIdentity().code);
+  // Asked only when this browser may not use the number on its own (see devicePass).
+  const [askCode, setAskCode] = useState(false);
   const [data, setData] = useState<BillData | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  // A line whose choices (sugar, spicy...) the customer is changing, until the order is served.
+  const [choosing, setChoosing] = useState<{ id: string; name: string; groups: OptionGroup[]; sel: Record<string, string> } | null>(null);
 
-  const load = useCallback(async (p: string, c: string, quiet = false) => {
+  const load = useCallback(async (p: string, typed: string, quiet = false) => {
     if (!quiet) setBusy(true);
     try {
-      const res = await rpc<BillData>("customer_bill4", { p_phone: normalizePhone(p), p_code: c.trim() });
+      // Phone only: the code comes for this browser when nothing points to someone else.
+      const c = await codeFor(p, typed);
+      if (!c) throw new Error("customer_not_found");
+      const res = await rpc<BillData>("customer_bill4", { p_phone: normalizePhone(p), p_code: c });
       setData(res);
       setError(null);
       const prev = getIdentity();
-      setIdentity({ phone: normalizePhone(p), code: c.trim(), name: res.customer.name || prev.name });
+      setIdentity({ phone: normalizePhone(p), code: c, name: res.customer.name || prev.name });
+      bindDevice(p, c);
     } catch (e) {
-      if (!quiet) setError(errText(isNetworkError(e) ? "network" : errorCode(e)));
+      const ec = isNetworkError(e) ? "network" : errorCode(e);
+      if (ec === "code_required") setAskCode(true);
+      if (!quiet) setError(errText(ec));
     } finally {
       if (!quiet) setBusy(false);
     }
@@ -84,6 +99,18 @@ export function BillView() {
     };
   }, [data, load]);
 
+  async function saveChoices() {
+    if (!data || !choosing) return;
+    try {
+      await rpc("customer_edit_item", { p_phone: data.customer.phone, p_code: data.customer.code, p_item_id: choosing.id, p_options: selList(choosing.groups, choosing.sel) });
+      setChoosing(null);
+      await load(data.customer.phone, data.customer.code, true);
+    } catch (e) {
+      setChoosing(null);
+      setError(errText(isNetworkError(e) ? "network" : errorCode(e)));
+    }
+  }
+
   async function cancelBooking(id: string) {
     if (!data) return;
     try {
@@ -99,14 +126,17 @@ export function BillView() {
       <Card className="p-5 grid gap-4 max-w-md">
         <SectionTitle>{t("c.billTitle")}</SectionTitle>
         <p className="text-sm text-muted">{t("c.billHint")}</p>
+        {getIdentity().oldCode ? <p className="text-sm font-semibold">{t("c.newCodeHint")}</p> : null}
         <Field label={t("common.phone")}>
           <Input id="bill-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="01xxxxxxxxx" />
         </Field>
-        <Field label={t("common.code")}>
-          <Input id="bill-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-        </Field>
+        {askCode ? (
+          <Field label={t("common.code")}>
+            <Input id="bill-code" numeric inputMode="numeric" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+          </Field>
+        ) : null}
         {error ? <p className="text-busy font-semibold text-sm">{error}</p> : null}
-        <Button variant="primary" busy={busy} disabled={!isValidPhone(phone) || code.length < 4} onClick={() => load(phone, code)}>
+        <Button variant="primary" busy={busy} disabled={!isValidPhone(phone) || (askCode && code.length !== 6)} onClick={() => load(phone, askCode ? code : "")}>
           {t("c.showBill")}
         </Button>
       </Card>
@@ -123,17 +153,20 @@ export function BillView() {
     ? computeRoomFee({ segments: s.segments, kind: s.kind, plannedEnd: s.planned_end, end: now, settings: data.settings, chargeOverstay: false, happy: { hours: data.happy_hours ?? [], placeKind: b?.place?.kind ?? "room" } })
     : null;
   const happy = s && s.status === "active" ? happyNow(data.happy_hours ?? [], b?.place?.kind ?? "room", now.getTime()).filter((h) => !h.mode_id || h.mode_id === s.segments.at(-1)?.mode_id) : [];
-  const bundle = s && s.is_booker ? (data.bundles ?? []).find((x) => !x.mode_id || s.segments.some((g) => g.mode_id === x.mode_id)) : undefined;
+  const bundle = s && s.is_booker ? (data.bundles ?? []).find((x) => (!x.mode_id || s.segments.some((g) => g.mode_id === x.mode_id)) && (!x.place_kind || x.place_kind === b?.place?.kind)) : undefined;
   const credit = fee && bundle ? bundleCredit(fee, bundle.minutes_left, bundle.mode_id) : null;
   const liveFee = fee ? round2(fee.fee - (credit?.amount ?? 0)) : 0;
   const roomAmount = s ? (s.status === "active" ? (s.is_booker ? liveFee : 0) : b!.room_fee_share) : b?.room_fee_share ?? 0;
-  const total = round2(itemsTotal + roomAmount);
+  // VIP: an estimate of what comes off at checkout (staff may give a bigger discount instead; they never add up).
+  const vip = b && data.vip ? vipOff(data.vip, roomAmount, data.vip.fnb_total) : null;
+  const total = round2(itemsTotal + roomAmount - (vip?.total ?? 0));
 
   return (
     <div className="grid gap-5">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <div className="font-display text-2xl font-bold">{data.customer.name || data.customer.phone}</div>
+          <div className="font-display text-2xl font-bold flex items-center gap-2">{data.customer.name || data.customer.phone} {data.vip ? <VipCrown c={{ vip: true }} /> : null}</div>
+          {data.vip ? <div className="text-sm font-semibold text-warn" data-vip-note>{t("vip.customerNote", { time: `${data.vip.time_pct}%`, fnb: `${data.vip.fnb_pct}%` })}</div> : null}
           <div className="text-sm text-muted">
             {t("common.code")}: <span className="num font-semibold">{data.customer.code}</span>
           </div>
@@ -189,7 +222,15 @@ export function BillView() {
                       <span className="num">{i.qty}×</span> {lang === "ar" ? i.name_ar : i.name_en}
                       {i.options.length ? <span className="text-muted"> · {i.options.map((x) => (lang === "ar" ? x.choice_ar : x.choice_en)).join(" · ")}</span> : null}
                     </span>
-                    <span className="num">{money(i.qty * i.unit_price)}</span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="num">{money(i.qty * i.unit_price)}</span>
+                      {i.id && i.groups?.length && (o.status === "new" || o.status === "accepted") ? (
+                        <button type="button" data-change-item={i.id} className="text-xs font-semibold underline text-muted"
+                          onClick={() => setChoosing({ id: i.id!, name: lang === "ar" ? i.name_ar : i.name_en, groups: i.groups!, sel: selOf(i.options) })}>
+                          {t("c.changeChoices")}
+                        </button>
+                      ) : null}
+                    </span>
                   </div>
                 ))}
               </li>
@@ -200,6 +241,7 @@ export function BillView() {
             <Row label={t("c.itemsTotal")} value={money(itemsTotal)} />
             {s ? <Row label={t("c.roomTime")} value={money(roomAmount)} /> : null}
             {fee && fee.happyOff > 0 ? <Row label={t("hh.saved")} value={`−${money(fee.happyOff)}`} /> : null}
+            {vip && vip.total > 0 ? <Row label={t("vip.estimated")} value={`−${money(vip.total)}`} /> : null}
             <Row label={s?.status === "active" ? t("c.estimatedTotal") : t("common.total")} value={money(total)} strong />
           </div>
         </Card>
@@ -243,7 +285,11 @@ export function BillView() {
           {data.bundles!.map((x, i) => (
             <div key={i} className="flex justify-between gap-2 text-sm">
               <span>{lang === "ar" ? x.name_ar : x.name_en}{x.source === "loyalty" ? <> <Pill tone="accent">{t("ly.reward")}</Pill></> : null}</span>
-              <span className="num font-semibold">{dur(Math.round(x.minutes_left))}</span>
+              <span className="num font-semibold">
+                {x.unlimited || isUnlimitedBalance(x.minutes_left)
+                  ? t("ms.until", { d: new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { timeZone: "Africa/Cairo", day: "numeric", month: "short" }).format(new Date(x.expires_at)) })
+                  : dur(Math.round(x.minutes_left))}
+              </span>
             </div>
           ))}
         </Card>
@@ -292,6 +338,11 @@ export function BillView() {
       <OffersToggle phone={data.customer.phone} code={data.customer.code} initial={!!data.offers_opt_in} />
       {data.review_url ? (
         <a href={data.review_url} target="_blank" rel="noreferrer" className="justify-self-center text-sm font-semibold underline underline-offset-4">★ {t("c.reviewUs")}</a>
+      ) : null}
+      {choosing ? (
+        <Sheet open onClose={() => setChoosing(null)} title={choosing.name} footer={<Button variant="primary" onClick={() => void saveChoices()}>{t("common.save")}</Button>}>
+          <ChoicePicker groups={choosing.groups} sel={choosing.sel} onChange={(sel) => setChoosing({ ...choosing, sel })} n={n} />
+        </Sheet>
       ) : null}
     </div>
   );

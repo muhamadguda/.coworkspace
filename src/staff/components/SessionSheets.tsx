@@ -6,7 +6,7 @@ import { bundleCredit, round2, splitEqual } from "@/lib/billing";
 import { isOpenBooking, modeFits, rateFor } from "@/lib/pricing";
 import type { Place, Session } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, Segmented, Select, Sheet, Toggle, cx } from "@/components/ui";
-import { activeBundlesOf, billsInSession, customerById, fmtHours, liveRoomFee, openBillOfCustomer, placeById, upcomingBookingFor } from "../derive";
+import { activeBundlesOf, billsInSession, bundleLeftText, customerById, liveRoomFee, openBillOfCustomer, placeById, upcomingBookingFor } from "../derive";
 import { dispatch, serverNow, uuid } from "../store";
 import { useNow, useSnap } from "../hooks";
 import { CustomerPicker } from "./CustomerPicker";
@@ -123,11 +123,13 @@ export function EndSessionSheet({ session, open, onClose, onEnded }: { session: 
   const [split, setSplit] = useState<"booker" | "equal">("booker");
   const bills = billsInSession(snap, session.id);
   const bookerBill = bills.find((b) => b.customer_id === session.booker_customer_id) ?? bills[0];
-  const [selected, setSelected] = useState<string[]>(() => bills.map((b) => b.id));
+  // Equal split starts with the booker only: staff tick who shares, so someone who only ordered from
+  // this room's QR code is never charged a share by default.
+  const [selected, setSelected] = useState<string[]>([]);
 
   const fee = useMemo(() => liveRoomFee(snap, session, now, chargeOverstay), [snap, session, now, chargeOverstay]);
   // Booker's hour bundle (soonest to expire first). Only when the booker pays the room.
-  const bundle = activeBundlesOf(snap, session.booker_customer_id, now)
+  const bundle = activeBundlesOf(snap, session.booker_customer_id, now, placeById(snap, session.place_id)?.kind)
     .filter((b) => !b.mode_id || fee.lines.some((l) => l.mode_id === b.mode_id))[0];
   const [useBundle, setUseBundle] = useState(true);
   const credit = bundle && split === "booker" && useBundle ? bundleCredit(fee, bundle.minutes_total - bundle.minutes_used, bundle.mode_id) : null;
@@ -179,7 +181,7 @@ export function EndSessionSheet({ session, open, onClose, onEnded }: { session: 
           <Toggle
             checked={useBundle && split === "booker"}
             onChange={setUseBundle}
-            label={<span>{t("bu.use")} · {n(bundle)} · <span className="num">{t("bu.left", { h: fmtHours(bundle.minutes_total - bundle.minutes_used) })}</span></span>}
+            label={<span>{t("bu.use")} · {n(bundle)} · <span className="num">{bundleLeftText(bundle, t)}</span></span>}
           />
           {split !== "booker" ? <span className="text-xs text-muted">{t("bu.bookerOnly")}</span> : null}
           {credit && credit.minutes > 0 ? (
@@ -200,6 +202,7 @@ export function EndSessionSheet({ session, open, onClose, onEnded }: { session: 
         <fieldset className="grid gap-2">
           <legend className="font-semibold mb-1">{t("ss.split")}</legend>
           <Segmented value={split} onChange={setSplit} options={[{ value: "booker", label: t("ss.splitBooker") }, { value: "equal", label: t("ss.splitEqual") }]} />
+          {split === "equal" ? <p className="text-xs text-muted">{t("ss.splitPick")}</p> : null}
           {split === "equal" ? (
             <ul className="grid gap-1.5">
               {bills.map((b) => {
