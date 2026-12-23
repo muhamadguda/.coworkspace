@@ -342,12 +342,12 @@ export function cartKey(l: { menu_item_id: string; options: { choice_id: string 
 
 /** Short, friendly line for a refusal before the model is called. Arabic first, English second. */
 export const REASON_TEXT: Record<string, [string, string]> = {
-  off: ["الطلب بالصوت مش شغال دلوقتي. اطلب باللمس عادي.", "Voice ordering is off right now. Tap to order as usual."],
-  paused: ["الطلب بالصوت واقف شوية. اطلب باللمس عادي.", "Voice ordering is resting for a bit. Tap to order as usual."],
-  quota: ["خلصنا حصة الطلب بالصوت النهارده. اطلب باللمس عادي.", "Voice ordering is done for today. Tap to order as usual."],
-  busy: ["في ضغط دلوقتي، جرب كمان دقيقة أو اطلب باللمس.", "It's busy right now. Try again in a minute or tap to order."],
-  slow_down: ["طلبات صوت كتير. جرب بعدين أو اطلب باللمس.", "Too many voice requests. Try later or tap to order."],
-  blocked: ["الطلب بالصوت مش متاح. اطلب باللمس أو نادي حد من الفريق.", "Voice ordering isn't available. Tap to order or call staff."],
-  empty: ["مسمعتش حاجة. دوس على الزرار واتكلم.", "I didn't hear anything. Hold the button and speak."],
-  error: ["مقدرتش أسمعك كويس. جرب تاني أو اطلب باللمس.", "Couldn't hear that. Try again or tap your order."],
+  off: ["المساعد مش شغال دلوقتي. اطلب من المنيو عادي.", "The assistant is off right now. Order from the menu as usual."],
+  paused: ["المساعد واقف شوية. اطلب من المنيو عادي.", "The assistant is resting for a bit. Order from the menu as usual."],
+  quota: ["المساعد خلّص حصته النهارده. اطلب من المنيو عادي.", "The assistant is done for today. Order from the menu as usual."],
+  busy: ["في ضغط دلوقتي، جرب كمان دقيقة أو اطلب من المنيو.", "It's busy right now. Try again in a minute or order from the menu."],
+  slow_down: ["رسايل كتير في وقت قصير. استنى شوية أو اطلب من المنيو.", "That's a lot of messages at once. Wait a bit or order from the menu."],
+  blocked: ["المساعد مش متاح ليك دلوقتي. اطلب من المنيو أو نادي حد من الفريق.", "The assistant isn't available to you right now. Order from the menu or call staff."],
+  empty: ["مسمعتش حاجة. دوس على الميكروفون واتكلم.", "I didn't hear anything. Tap the mic and speak."],
+  error: ["مقدرتش أفهم ده. جرب تاني بكلام تاني أو اطلب من المنيو.", "I couldn't get that. Try different words or order from the menu."],
 };

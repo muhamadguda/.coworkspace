@@ -10,7 +10,7 @@ import { Button, Card, Empty, Field, Input, Pill, SearchInput, Sheet, Textarea, 
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { addMyOrder, getFavorites, getIdentity, getLastOrder, getMyOrders, setIdentity, setLastOrder, setQrPlace, toggleFavorite, subscribeSaved, type QrPlace } from "./local";
 import { NotifyButton } from "@/components/NotifyButton";
-import { VoiceOrder, markVoiceSent } from "./VoiceOrder";
+import { Assistant, markVoiceSent } from "./Assistant";
 
 const NO_FAVS: string[] = [];
 
@@ -112,7 +112,7 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
   );
 
   return (
-    <div className="grid gap-6 pb-28">
+    <div className="grid gap-6 pb-44">
       {!place ? <p className="text-sm text-muted border-s-4 border-accent ps-3">{t("c.noPlace")}</p> : <CallStaff place={place} />}
 
       {mine?.vip ? (
@@ -194,24 +194,23 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
         </section>
       ))}
 
-      {cartCount > 0 ? (
-        <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-strong bg-bg" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
-          <div className="mx-auto max-w-3xl flex items-center justify-between gap-3 py-3" style={{ paddingInline: "max(16px, env(safe-area-inset-left, 0px))" }}>
-            <div className="grid">
-              <span className="text-sm text-muted">{t("c.cartCount", { n: cartCount })}</span>
-              <span className="num font-bold text-lg">{money(cartTotal)}</span>
-            </div>
-            <Button variant="accent" size="lg" onClick={() => setReviewing(true)}>
-              {t("c.reviewOrder")}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      <VoiceOrder
+      <Assistant
         catalog={catalog}
         token={token}
-        raised={cartCount > 0}
+        cartCount={cartCount}
+        cartBar={
+          cartCount > 0 ? (
+            <div className="mx-auto max-w-3xl flex items-center justify-between gap-3 py-3" style={{ paddingInline: "max(16px, env(safe-area-inset-left, 0px))" }}>
+              <div className="grid">
+                <span className="text-sm text-muted">{t("c.cartCount", { n: cartCount })}</span>
+                <span className="num font-bold text-lg">{money(cartTotal)}</span>
+              </div>
+              <Button variant="accent" size="lg" onClick={() => setReviewing(true)}>
+                {t("c.reviewOrder")}
+              </Button>
+            </div>
+          ) : null
+        }
         onPick={(it) => setPicking(it)}
         onReview={() => setReviewing(true)}
         onAddLines={(lines) =>
@@ -224,6 +223,16 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
             }
             return next;
           })
+        }
+        onRemoveLines={(lines) =>
+          setCart((c) =>
+            c
+              .map((x) => {
+                const l = lines.find((y) => y.key === x.key);
+                return l ? { ...x, qty: x.qty - l.qty } : x;
+              })
+              .filter((x) => x.qty > 0),
+          )
         }
       />
 

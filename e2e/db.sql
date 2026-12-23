@@ -1462,8 +1462,8 @@ begin
   perform set_config('role', 'postgres', true);
   assert (select outcome = 'ok' and cost_usd = 0.002 and transcript = 'اتنين شاي' from voice_log where id = v_id), 'log row filled once, not overwritten';
 
-  -- 10 an hour per phone, then the per-minute limit for everyone.
-  insert into voice_log (ip_hash, phone, outcome) select 'ipX', '01011112222', 'ok' from generate_series(1, 9);
+  -- 15 model calls an hour per phone, then the per-minute limit for everyone.
+  insert into voice_log (ip_hash, phone, outcome) select 'ipX', '01011112222', 'ok' from generate_series(1, 14);
   perform set_config('role', 'anon', true);
   assert voice_gate(tok, 'menu', 'ip2', '01011112222', null)->>'reason' = 'slow_down', 'per-phone limit';
   assert voice_gate(tok, 'menu', 'ip3', null, null)->>'reason' = 'busy', 'per-minute limit';
@@ -1576,5 +1576,37 @@ begin
   perform set_config('role', 'postgres', true);
   raise notice 'voice bot tests: all passed';
 end $vbot$;
+
+do $vchat$
+declare r jsonb; tok text := 'e2e-voice-secret'; i int;
+begin
+  perform set_config('role', 'postgres', true);
+  update app_secrets set push_secret = tok where id = 1;
+  update settings set voice_enabled = true, voice_rpm = 1000, voice_rpd = 100000, voice_cap_usd = 0, voice_paused_until = null where id = 1;
+  delete from voice_log;
+  perform set_config('role', 'anon', true);
+  -- A venue's shared Wi-Fi: many rule answers from one network stay allowed.
+  for i in 1..60 loop
+    r := voice_gate(tok, 'menu', 'ipWifi', null, null);
+    assert (r->>'ok')::boolean, format('rule answer %s from shared Wi-Fi: %s', i, r);
+    perform voice_set_path(tok, (r->>'id')::uuid, 'bot');
+  end loop;
+  -- Model calls from one network are still capped.
+  for i in 1..40 loop
+    r := voice_gate(tok, 'menu', 'ipModel', null, null);
+    perform voice_set_path(tok, (r->>'id')::uuid, 'ai_text');
+  end loop;
+  assert voice_gate(tok, 'menu', 'ipModel', null, null)->>'reason' = 'slow_down', '40 model calls an hour per network';
+  -- One phone: 15 model calls an hour.
+  for i in 1..15 loop
+    r := voice_gate(tok, 'menu', 'ipP' || i, '01000000077', null);
+    perform voice_set_path(tok, (r->>'id')::uuid, 'ai_text');
+  end loop;
+  assert voice_gate(tok, 'menu', 'ipP99', '01000000077', null)->>'reason' = 'slow_down', '15 model calls an hour per phone';
+  perform set_config('role', 'postgres', true);
+  update settings set voice_enabled = false, voice_rpm = 10, voice_rpd = 500 where id = 1;
+  delete from voice_log;
+  raise notice 'voice chat tests: all passed';
+end $vchat$;
 
 rollback;

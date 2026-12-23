@@ -102,16 +102,28 @@ test("menu search finds items in Arabic or English and says when nothing matches
   await expect(page.getByRole("button", { name: "Add Latte" })).toBeVisible();
 });
 
-test("voice ordering: no mic while off; with the switch on but no Google key the server stays off", async ({ page, request }) => {
+test("assistant: no bar while off; with the switch on the chat opens, and without a Google key the server stays off", async ({ page, request }) => {
   await english(page);
   await page.goto("/menu");
   await expect(page.getByRole("button", { name: "Add Water" })).toBeVisible();
   await expect(page.locator("[data-voice-mic]")).toHaveCount(0);
+  await expect(page.locator("[data-assistant-bar]")).toHaveCount(0);
 
   sql(`update settings set voice_enabled = true where id = 1`);
   try {
     await page.reload();
+    await expect(page.locator("[data-assistant-bar]")).toBeVisible();
     await expect(page.locator("[data-voice-mic]")).toBeVisible();
+    await page.locator("[data-assistant-bar]").click();
+    const chat = page.locator("[data-assistant-chat]");
+    await expect(chat).toBeVisible();
+    await chat.getByRole("textbox").fill("two waters");
+    await chat.getByRole("button", { name: "Send" }).click();
+    await expect(chat.locator("[data-chat-me]")).toHaveText("two waters");
+    // No key in CI: the assistant says it's off instead of answering.
+    await expect(chat.getByText("The assistant is off right now.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(chat).toHaveCount(0);
     const res = await request.post("/api/voice", { headers: { origin: new URL(page.url()).origin }, multipart: { audio: { name: "clip", mimeType: "audio/webm", buffer: Buffer.alloc(4000) } } });
     // CI has no GEMINI_API_KEY: the route refuses before any model call.
     expect(res.status()).toBe(503);
