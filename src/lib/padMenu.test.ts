@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { padItems } from "./padMenu.ts";
+import { menuFromBook, padItems } from "./padMenu.ts";
 import type { MenuItem } from "./types.ts";
 
 const item = (id: string, price: number, active = true): MenuItem => ({
@@ -31,4 +31,15 @@ test("place or event menu adds prices on top of the regular menu", () => {
 test("inactive items never show, even on a custom menu", () => {
   const menu = { exclusive: true, items: [{ id: "old", price: 5 }] };
   assert.deepEqual(padItems(all, menu), []);
+});
+
+test("offline book: customer menu plus place menu, lowest price wins", () => {
+  const book = {
+    customers: { mona: { exclusive: true, items: [{ id: "tea", price: 15 }] } },
+    places: { t1: { exclusive: false, items: [{ id: "tea", price: 12 }, { id: "coffee", price: 35 }] } },
+  };
+  assert.equal(menuFromBook(book, "walkin", null), null);
+  assert.deepEqual(menuFromBook(book, "mona", null), { exclusive: true, items: [{ id: "tea", price: 15 }] });
+  assert.deepEqual(menuFromBook(book, "walkin", "t1"), { exclusive: false, items: [{ id: "tea", price: 12 }, { id: "coffee", price: 35 }] });
+  assert.deepEqual(menuFromBook(book, "mona", "t1"), { exclusive: true, items: [{ id: "tea", price: 12 }, { id: "coffee", price: 35 }] });
 });
