@@ -79,7 +79,7 @@ for (const lang of ["ar", "en"] as const) {
 }
 
 test("chat: nothing is ordered until the customer taps Confirm, then the order is placed with its status", async ({ page }) => {
-  const token = sql(`select qr_token from places where name_en = 'Table 1'`);
+  const token = sql(`select qr_token from places where name_en = 'Table 2'`);
   const phone = "010" + String(Date.now()).slice(-8);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript((p) => {
@@ -96,7 +96,7 @@ test("chat: nothing is ordered until the customer taps Confirm, then the order i
     await chat.getByRole("textbox").fill("two espressos and a water");
     await chat.getByRole("textbox").press("Enter");
     const confirm = chat.locator("[data-chat-confirm]");
-    await expect(confirm).toContainText("Table 1");
+    await expect(confirm).toContainText("Table 2");
     await expect(confirm).toContainText("Espresso");
     expect(sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${phone}'`)).toBe("0");
 
@@ -109,5 +109,7 @@ test("chat: nothing is ordered until the customer taps Confirm, then the order i
     await expect.poll(() => sql(`select coalesce(sum(oi.qty), 0) from order_items oi join orders o on o.id = oi.order_id join customers c on c.id = o.customer_id where c.phone = '${phone}'`)).toBe("4");
   } finally {
     sql(`update settings set voice_enabled = false where id = 1`);
+    // Out of the counter's queue, so later tests accept their own orders.
+    sql(`update orders set status = 'rejected' where customer_id in (select id from customers where phone = '${phone}') and status = 'new'`);
   }
 });
