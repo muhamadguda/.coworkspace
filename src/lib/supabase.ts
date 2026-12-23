@@ -32,6 +32,8 @@ export function errorCode(err: unknown): string {
         : "unknown";
   // The database lock on overlapping confirmed bookings.
   if (/bookings_no_overlap/.test(msg)) return "slot_taken";
+  // The database lock on overlapping shifts.
+  if (/staff_shifts_no_overlap/.test(msg)) return "shift_overlap";
   const m = msg.match(/^([a-z_]+)(?::|$)/);
   return m ? m[1] : msg;
 }

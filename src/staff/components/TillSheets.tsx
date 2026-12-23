@@ -145,7 +145,8 @@ export function TillCard() {
   const [cash, setCash] = useState("");
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
-  const [to, setTo] = useState("");
+  const next = snap.next_shift?.user_id;
+  const [to, setTo] = useState(next && next !== till?.opened_by ? next : "");
   if (!till) return null;
   const st = tillStats(snap, till, now);
   const opener = nameOf(snap, till.opened_by);
@@ -288,4 +289,31 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
       <span className="num">{value}</span>
     </div>
   );
+}
+
+/** Near the end of my shift, while I hold the till: close it, hand off and clock out. */
+export function ShiftEndBanner() {
+  const { t, time } = useI18n();
+  const snap = useSnap();
+  const now = useNow(30000);
+  const mine = snap.my_shift;
+  const till = openTill(snap);
+  if (!mine || !till || till.opened_by !== snap.me.user_id || mine.clock_out) return null;
+  const end = Date.parse(mine.end_at);
+  if (now.getTime() < end - 15 * 60_000) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-warn bg-warn-bg rounded-[2px] px-3 py-2">
+      <span className="font-semibold">{t(now.getTime() >= end ? "sh.ended" : "sh.endSoon", { time: time(mine.end_at) })}</span>
+      <Button variant="accent" onClick={() => window.dispatchEvent(new CustomEvent("dot:goto", { detail: "day" }))}>{t("sh.goHandoff")}</Button>
+    </div>
+  );
+}
+
+/** On the start screen: my shift's planned times. */
+export function MyShiftLine() {
+  const { t, time } = useI18n();
+  const snap = useSnap();
+  const mine = snap.my_shift;
+  if (!mine) return null;
+  return <p className="text-sm font-semibold">{t("sh.mine", { from: time(mine.start_at), to: time(mine.end_at) })}</p>;
 }

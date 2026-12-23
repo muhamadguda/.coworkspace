@@ -1752,4 +1752,55 @@ begin
   raise notice 'shift till tests: all passed';
 end $tills$;
 
+
+-- Attendance: no overlapping shifts, a missed clock out is closed an hour after the planned end and flagged,
+-- every change is logged, and the counter gets my shift and who's next.
+do $att$
+declare owner uuid; a uuid; b uuid; s1 uuid; s2 uuid; ok boolean; d date := (now() at time zone 'Africa/Cairo')::date; r jsonb;
+begin
+  perform set_config('role', 'postgres', true);
+  select user_id into owner from staff_profiles where role = 'owner' and active limit 1;
+  a := public.create_auth_user('01000000091', 'att-a-pass-123');
+  b := public.create_auth_user('01000000092', 'att-b-pass-123');
+  insert into staff_profiles (user_id, phone, name, role) values (a, '01000000091', 'Att A', 'staff'), (b, '01000000092', 'Att B', 'staff');
+  perform set_config('request.jwt.claims', json_build_object('sub', owner, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  delete from staff_shifts where day between d - 3 and d + 3;
+  insert into staff_shifts (user_id, day, starts, ends) values (a, d + 2, '18:00', '06:00') returning id into s1;
+  begin
+    insert into staff_shifts (user_id, day, starts, ends) values (b, d + 3, '05:00', '12:00');
+    ok := false;
+  exception when exclusion_violation then ok := true; end;
+  assert ok, 'a shift can''t overlap an overnight shift from the day before';
+  insert into staff_shifts (user_id, day, starts, ends) values (b, d + 3, '06:00', '18:00');
+  update staff_shifts set status = 'absent' where id = s1;
+  insert into staff_shifts (user_id, day, starts, ends) values (b, d + 2, '20:00', '23:00');
+  assert (select count(*) from audit_log where entity = 'staff_shifts' and entity_id = s1::text and actor = owner) = 2, 'adding and editing a shift is logged with who did it';
+  assert jsonb_array_length(owner_shift_log(d, d + 3)) >= 4, 'the owner can read the log';
+
+  -- A shift that ended two hours ago, clocked in, never clocked out.
+  perform set_config('role', 'postgres', true);
+  insert into staff_shifts (user_id, day, starts, ends, status, clock_in) values (a,
+    ((now() - interval '10 hours') at time zone 'Africa/Cairo')::date, ((now() - interval '10 hours') at time zone 'Africa/Cairo')::time(0),
+    ((now() - interval '2 hours') at time zone 'Africa/Cairo')::time(0), 'present', ((now() - interval '10 hours') at time zone 'Africa/Cairo')::time(0)) returning id into s2;
+  assert attendance_sweep() >= 1, 'the sweep finds it';
+  assert (select auto_out and clock_out = ends from staff_shifts where id = s2), 'clocked out at the planned end and flagged';
+  assert exists (select 1 from audit_log where entity_id = s2::text and action = 'shift_auto_out'), 'the auto clock out is logged';
+
+  -- My shift on the counter, and who's on next.
+  update staff_shifts set day = ((now() - interval '1 hour') at time zone 'Africa/Cairo')::date, starts = ((now() - interval '1 hour') at time zone 'Africa/Cairo')::time(0),
+    ends = ((now() + interval '1 hour') at time zone 'Africa/Cairo')::time(0), clock_out = null, auto_out = false where id = s2;
+  delete from staff_shifts where user_id = b and day between d - 1 and d + 1;
+  insert into staff_shifts (user_id, day, starts, ends) values (b, ((now() + interval '1 hour') at time zone 'Africa/Cairo')::date,
+    ((now() + interval '1 hour') at time zone 'Africa/Cairo')::time(0), ((now() + interval '5 hours') at time zone 'Africa/Cairo')::time(0));
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  r := staff_snapshot3();
+  assert (r->'my_shift'->>'id')::uuid = s2, 'the counter knows my shift';
+  assert (r->'next_shift'->>'user_id')::uuid = b, 'and who''s on next';
+  assert jsonb_array_length(r->'team') >= 2, 'the team''s names are there for the handoff';
+  perform set_config('role', 'postgres', true);
+  raise notice 'attendance tests: all passed';
+end $att$;
+
 rollback;
