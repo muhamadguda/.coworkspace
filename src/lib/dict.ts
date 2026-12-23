@@ -210,7 +210,7 @@ export const dict = {
   "err.bad_phone": ["رقم الموبايل مش مظبوط.", "That phone number doesn't look right."],
   "err.customer_not_found": ["الرقم أو الكود مش مظبوط.", "Phone or code doesn't match."],
   "err.too_many_attempts": ["محاولات كتير. جرّب تاني بعدين أو اسأل الكاشير.", "Too many tries. Try again later, or ask the counter."],
-  "err.code_required": ["الرقم ده عليه حساب. اكتب كودك، هتلاقيه في صفحة حسابك أو اسأل الكاشير.", "This number already has an account. Enter your code: it's on your bill page, or ask the counter."],
+  "err.code_required": ["عشان نتأكد إن الرقم ده بتاعك، اكتب كود العميل مرة واحدة على الموبايل ده. هتلاقيه في صفحة حسابك أو اسأل الكاشير.", "To make sure this number is yours, enter its customer code once on this phone. It's on your bill page, or ask the counter."],
   "err.op_other_user": ["التغيير ده اتعمل من حساب موظف تاني. اعمله تاني بنفسك لو لسه محتاجه.", "This change was made under another staff sign-in. Redo it yourself if it's still needed."],
   "err.op_too_old": ["التغيير ده أقدم من ١٢ ساعة ومش هيتسجل. اعمله تاني.", "This change is over 12 hours old and wasn't saved. Redo it."],
   "err.customer_in_other_room": ["العميل ده صاحب حجز شغال في مساحة تانية. اقفلها الأول.", "This customer is the booker of a room still running. End that one first."],
