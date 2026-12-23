@@ -1664,4 +1664,92 @@ begin
   raise notice 'booking hours and lock tests: all passed';
 end $bhours$;
 
+
+-- Shift tills: open with a count, hand off to a named person, confirm (or confirm with a note). No selling while a handoff waits.
+-- The business day follows the till: a till started yesterday keeps yesterday until it's handed over.
+do $tills$
+declare nour uuid; simba uuid; third uuid; t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid(); t3 uuid := gen_random_uuid();
+  item uuid; sh uuid; sday date; d date := (now() at time zone 'Africa/Cairo')::date; r jsonb; ok boolean;
+begin
+  perform set_config('role', 'postgres', true);
+  delete from tills;
+  nour := public.create_auth_user('01000000081', 'nour-pass-123');
+  simba := public.create_auth_user('01000000082', 'simba-pass-123');
+  third := public.create_auth_user('01000000083', 'third-pass-123');
+  insert into staff_profiles (user_id, phone, name, role) values (nour, '01000000081', 'Nour', 'staff'), (simba, '01000000082', 'Simba', 'staff'), (third, '01000000083', 'Third', 'staff');
+  select id into item from menu_items where active order by sort limit 1;
+  update menu_items set track_stock = true, stock_qty = 20, count_at_handoff = true where id = item;
+  -- Nour's planned shift started an hour ago.
+  insert into staff_shifts (id, user_id, day, starts, ends) values (gen_random_uuid(), nour,
+    ((now() - interval '90 minutes') at time zone 'Africa/Cairo')::date, ((now() - interval '90 minutes') at time zone 'Africa/Cairo')::time(0),
+    ((now() + interval '11 hours') at time zone 'Africa/Cairo')::time(0)) returning id, day into sh, sday;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', nour, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '50 minutes', 'type', 'till_open', 'payload', jsonb_build_object('id', t1, 'cash', 100, 'counts', jsonb_build_object(item, 20, gen_random_uuid(), 5))));
+  assert (r->>'business_day')::date = sday and (select shift_id from tills where id = t1) = sh, 'the till takes the shift''s day';
+  assert (select opening_counts from tills where id = t1) = jsonb_build_object(item, 20), 'only items counted at handoff are kept';
+  perform set_config('role', 'postgres', true);
+  assert (select clock_in is not null and status = 'late' from staff_shifts where id = sh), 'opening the till clocks the shift in (an hour after its start: late)';
+  perform set_config('role', 'authenticated', true);
+  perform set_config('role', 'postgres', true);
+  assert business_day(now() - interval '45 minutes') = (r->>'business_day')::date, 'the business day follows the open till';
+  perform set_config('role', 'authenticated', true);
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '49 minutes', 'type', 'till_open', 'payload', jsonb_build_object('id', gen_random_uuid(), 'cash', 0)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'till_already_open'; end;
+  assert ok, 'one till at a time';
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '40 minutes', 'type', 'cash_out', 'payload', jsonb_build_object('id', gen_random_uuid(), 'amount', 10, 'reason', 'ice')));
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '35 minutes', 'type', 'till_handoff', 'payload', jsonb_build_object('till_id', t1, 'cash', 90, 'to', nour)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'bad_handoff'; end;
+  assert ok, 'no handing to yourself';
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '30 minutes', 'type', 'till_handoff', 'payload', jsonb_build_object('till_id', t1, 'cash', 90, 'counts', jsonb_build_object(item, 18), 'to', simba, 'note', 'all good')));
+  assert (r->>'expected')::numeric = 90 and (r->>'difference')::numeric = 0, 'expected cash is the opening count less cash taken out';
+  assert (select (totals->>'cash_out')::numeric = 10 and (system_counts->>item::text)::numeric = 20 and (closing_counts->>item::text)::numeric = 18 from tills where id = t1), 'the close keeps both counts and the stock on record';
+  perform set_config('role', 'postgres', true);
+  assert (select clock_out is not null from staff_shifts where id = sh), 'handing off clocks the shift out';
+  perform set_config('role', 'authenticated', true);
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '29 minutes', 'type', 'cash_out', 'payload', jsonb_build_object('id', gen_random_uuid(), 'amount', 5, 'reason', 'x')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'till_handoff_pending'; end;
+  assert ok, 'no money moves while the handoff waits';
+
+  perform set_config('request.jwt.claims', json_build_object('sub', third, 'role', 'authenticated')::text, true);
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '28 minutes', 'type', 'till_receive', 'payload', jsonb_build_object('id', t2, 'from_till', t1, 'cash', 90)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'not_your_handoff'; end;
+  assert ok, 'only the person named confirms';
+
+  perform set_config('request.jwt.claims', json_build_object('sub', simba, 'role', 'authenticated')::text, true);
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '25 minutes', 'type', 'till_receive', 'payload', jsonb_build_object('id', t2, 'from_till', t1, 'cash', 85, 'counts', jsonb_build_object(item, 18), 'note', '5 short')));
+  assert (r->>'mismatch')::boolean, 'a different count is flagged';
+  assert (select received_by = simba and received_cash = 85 and closing_cash = 90 and receive_note = '5 short' from tills where id = t1), 'both counts and the note are kept';
+  assert (select opening_cash = 85 and from_till = t1 and closed_at is null from tills where id = t2), 'the receiver''s count opens the next till';
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '24 minutes', 'type', 'cash_out', 'payload', jsonb_build_object('id', gen_random_uuid(), 'amount', 1, 'reason', 'x')));
+
+  -- A till from yesterday: everything until its handoff is yesterday's, then the day turns.
+  perform set_config('role', 'postgres', true);
+  update tills set business_day = d - 1 where id = t2;
+  insert into cash_days (business_day, opening_float, opened_at) values (d - 1, 85, now() - interval '3 hours') on conflict (business_day) do update set closed_at = null;
+  delete from cash_days where business_day = d;
+  assert business_day(now() - interval '16 minutes') = d - 1, 'still yesterday inside yesterday''s till';
+  perform set_config('role', 'authenticated', true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '20 minutes', 'type', 'till_handoff', 'payload', jsonb_build_object('till_id', t2, 'cash', 84)));
+  assert (select handed_to is null from tills where id = t2), 'no one picked: handed to the owner';
+  perform set_config('request.jwt.claims', json_build_object('sub', third, 'role', 'authenticated')::text, true);
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '15 minutes', 'type', 'till_receive', 'payload', jsonb_build_object('id', t3, 'from_till', t2, 'cash', 84)));
+  assert not (r->>'mismatch')::boolean, 'same count, no flag';
+  assert (r->>'business_day')::date = d, 'the next till starts today';
+  assert (select closed_at is not null and closing_counted = 84 from cash_days where business_day = d - 1), 'yesterday''s drawer closes with the handoff count';
+  assert (select opening_float = 84 and closed_at is null from cash_days where business_day = d), 'today''s drawer opens with the receiver''s count';
+  perform set_config('role', 'postgres', true);
+  delete from tills;
+  raise notice 'shift till tests: all passed';
+end $tills$;
+
 rollback;

@@ -6,11 +6,12 @@ import { trackHeaderHeight } from "./SectionNav";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, rpc, supabase } from "@/lib/supabase";
 import { currentSubscription, getPushSubscription, pushSupport } from "@/lib/push";
-import { round2 } from "@/lib/billing";
 import { Button, Card, Field, Input, LangSwitch, Logo, Pill, Sheet, cx, useToast } from "@/components/ui";
 import { AlertBar, useAlerts } from "./alerts";
 import { audioReady, keepAwake, unlockAudio } from "./alarm";
 import { carriedFloat, currentBusinessDay } from "./derive";
+import { canReceive, nameOf, openTill, tillsOf, waitingTill } from "@/lib/till";
+import { OpenTillForm, ReceiveTillForm, TillBanner } from "./components/TillSheets";
 import { clearLocal, dismissFailed, dispatch, getState, stopStore, useStaff } from "./store";
 import { useIsOwner, useNow, useSnap } from "./hooks";
 import { Board, type StartPreset } from "./views/Board";
@@ -74,8 +75,10 @@ export function Shell() {
   const toast = useToast();
   // Open 24/7: when the business day changes mid-shift, start the new day by itself with the drawer
   // carried over, instead of locking the counter behind "Start day". Idempotent on the server.
+  const usesTills = tillsOf(snap).length > 0;
   useEffect(() => {
-    if (!shiftStarted || dayOpen) return;
+    // With shift tills, the till decides the day (a shift keeps the day it started on).
+    if (!shiftStarted || dayOpen || usesTills) return;
     const float = carriedFloat(snap, day);
     if (float == null) return;
     dispatch("open_day", { opening_float: float });
@@ -83,7 +86,7 @@ export function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shiftStarted, dayOpen, day]);
 
-  if (!shiftStarted || (!dayOpen && carriedFloat(snap, day) == null)) return <ShiftGate dayOpen={dayOpen} onStarted={() => setShiftStarted(true)} />;
+  if (!shiftStarted || (!dayOpen && !usesTills && carriedFloat(snap, day) == null)) return <ShiftGate onStarted={() => setShiftStarted(true)} />;
 
   const newCount = snap.orders.filter((o) => o.status === "new").length;
   const outCount = snap.items.filter((i) => i.active && i.track_stock && (i.stock_qty ?? 0) <= 0).length;
@@ -153,6 +156,7 @@ export function Shell() {
 
       <main className="flex-1 grid gap-4 py-4 content-start" style={{ paddingInline: "max(16px, env(safe-area-inset-left, 0px))", paddingBottom: "max(24px, env(safe-area-inset-bottom, 0px))" }}>
         <FailedOps />
+        <TillBanner />
         <AlertBar alerts={alerts} muted={muted} onMute={mute} onUnmute={unmute} />
         {active === "board" && <Board key={boardKey} focus={focus} preset={preset} onPresetHandled={() => setPreset(null)} />}
         {active === "orders" && <OrdersView />}
@@ -177,15 +181,18 @@ export function Shell() {
   );
 }
 
-function ShiftGate({ dayOpen, onStarted }: { dayOpen: boolean; onStarted: () => void }) {
-  const { t, money } = useI18n();
+function ShiftGate({ onStarted }: { onStarted: () => void }) {
+  const { t } = useI18n();
   const snap = useSnap();
-  const [float, setFloat] = useState(() => (snap.last_cash_day?.closing_counted != null ? String(snap.last_cash_day.closing_counted) : ""));
+  const isOwner = snap.me.role === "owner";
+  const open = openTill(snap);
+  const waiting = waitingTill(snap);
+  const last = tillsOf(snap).filter((x) => x.closed_at).sort((a, b) => b.closed_at!.localeCompare(a.closed_at!))[0];
+  const suggested = last?.received_cash ?? last?.closing_cash ?? snap.last_cash_day?.closing_counted ?? (snap.cash_day ? carriedFloat(snap, snap.cash_day.business_day) : null);
 
   function start() {
     unlockAudio();
     void keepAwake();
-    if (!dayOpen) dispatch("open_day", { opening_float: round2(Number(float) || 0) });
     onStarted();
   }
 
@@ -199,28 +206,30 @@ function ShiftGate({ dayOpen, onStarted }: { dayOpen: boolean; onStarted: () => 
             <LangSwitch />
           </div>
         </div>
-        {!dayOpen ? (
+        {waiting && canReceive(snap, waiting) ? (
           <>
-            <div className="grid gap-1">
-              <h1 className="font-display text-2xl font-bold">{t("s.startDay.title")}</h1>
-              <p className="text-sm text-muted">{t("s.startDay.hint")}</p>
-            </div>
-            <Field label={t("s.startDay.float")} hint={snap.last_cash_day?.closing_counted != null ? t("s.startDay.lastClose", { amount: money(snap.last_cash_day.closing_counted) }) : undefined}>
-              <Input id="opening-float" numeric value={float} onChange={(e) => setFloat(e.target.value)} placeholder="0" />
-            </Field>
-            <Button variant="accent" size="lg" onClick={start} disabled={float === "" || Number.isNaN(Number(float))}>
-              {t("s.startDay.submit")}
-            </Button>
+            <ReceiveTillForm till={waiting} onDone={start} />
+            {isOwner ? <Button variant="ghost" onClick={start}>{t("tl.skip")}</Button> : null}
           </>
-        ) : (
+        ) : waiting ? (
+          <>
+            <p className="font-semibold">{t("tl.waiting", { from: nameOf(snap, waiting.opened_by), to: waiting.handed_to ? nameOf(snap, waiting.handed_to) : t("tl.owner") })}</p>
+            <Button size="lg" onClick={start}>{t("tl.continue")}</Button>
+          </>
+        ) : open ? (
           <>
             <div className="grid gap-1">
               <h1 className="font-display text-2xl font-bold">{t("s.startShift")}</h1>
-              <p className="text-sm text-muted">{t("s.startShiftHint")}</p>
+              <p className="text-sm text-muted">{open.opened_by === snap.me.user_id ? t("s.startShiftHint") : t("tl.notYours", { name: nameOf(snap, open.opened_by) })}</p>
             </div>
             <Button variant="accent" size="lg" onClick={start}>
               {t("s.startShift")}
             </Button>
+          </>
+        ) : (
+          <>
+            <OpenTillForm suggested={suggested ?? null} onDone={start} />
+            {isOwner ? <Button variant="ghost" onClick={start}>{t("tl.skip")}</Button> : null}
           </>
         )}
         <p className="text-xs text-muted">{snap.me.name} · <span className="num">{snap.me.phone}</span></p>

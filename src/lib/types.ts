@@ -81,6 +81,7 @@ export type MenuItem = {
   stock_qty?: number;
   low_stock_at?: number;
   stock_auto_off?: boolean;
+  count_at_handoff?: boolean;
   /** Set when the owner deleted an item that old bills still use: hidden everywhere, kept for history. */
   archived_at?: string | null;
   /** Spoken names for voice ordering, comma separated. */
@@ -243,6 +244,37 @@ export type CashOut = { id: string; business_day: string; amount: number; reason
 
 export type StaffProfile = { user_id: string; phone: string; name: string; role: Role; active: boolean; created_at?: string };
 
+/** Counted at a till's open and close: {menu_item_id: qty}. */
+export type TillCounts = Record<string, number>;
+export type TillTotals = { cash: number; instapay: number; vf_cash: number; debt_in: number; pay_later: number; bills: number; cash_out: number; expected: number };
+/** One person's turn at the counter. Closed = handed off; received = the next person confirmed it. */
+export type Till = {
+  id: string;
+  business_day: string;
+  opened_by: string;
+  opened_at: string;
+  opening_cash: number;
+  opening_counts: TillCounts;
+  from_till: string | null;
+  shift_id: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  closing_cash: number | null;
+  closing_counts: TillCounts | null;
+  system_counts: TillCounts | null;
+  expected_cash: number | null;
+  totals: TillTotals | null;
+  close_note: string;
+  handed_to: string | null;
+  received_at: string | null;
+  received_by: string | null;
+  received_cash: number | null;
+  received_counts: TillCounts | null;
+  receive_note: string;
+  mismatch: boolean;
+};
+export type TeamMember = { user_id: string; name: string; role: Role };
+
 export type Snapshot = {
   server_time: string;
   business_day: string;
@@ -273,6 +305,9 @@ export type Snapshot = {
   visits?: Record<string, number>;
   happy_hours?: HappyHour[];
   staff_calls?: StaffCall[];
+  tills?: Till[];
+  till_totals?: TillTotals | null;
+  team?: TeamMember[];
 };
 
 export type ExpenseCategory = "rent" | "salaries" | "utilities" | "internet" | "supplies" | "maintenance" | "marketing" | "other";
