@@ -157,7 +157,7 @@ test("chat booking: a card to check, and only the customer's tap sends the reque
   }
 });
 
-test("chat order: phone and code are asked on the card, without leaving the chat", async ({ browser }) => {
+test("chat order: the phone is asked on the card, without leaving the chat, and a known number needs no code on its own phone", async ({ browser }) => {
   const token = sql(`select qr_token from places where name_en = 'Table 2'`);
   const phone = "010" + String(Date.now()).slice(-8);
   const run = async (expectCode: boolean) => {
@@ -176,7 +176,7 @@ test("chat order: phone and code are asked on the card, without leaving the chat
     await card.locator("[data-chat-confirm-phone]").fill(phone);
     await card.locator("[data-chat-confirm-button]").click();
     if (expectCode) {
-      // A number that already has an account needs its code, asked right on the card.
+      // A number with an account, on another account's phone, needs its code right on the card.
       await expect(card.locator("[data-chat-confirm-code]")).toBeVisible();
       await expect(chat).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/en-7-chat-code.png` });
@@ -189,7 +189,8 @@ test("chat order: phone and code are asked on the card, without leaving the chat
   sql(`update settings set voice_enabled = true where id = 1`);
   try {
     await run(false);
-    await run(true);
+    // The same customer again from a cleared browser on the same phone: phone only.
+    await run(false);
     await expect.poll(() => sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${phone}'`)).toBe("2");
   } finally {
     sql(`update settings set voice_enabled = false where id = 1`);
@@ -234,7 +235,7 @@ test("phone only: no code on a phone's own number; another account on the same p
     await a.page.evaluate(() => localStorage.removeItem("dot.me"));
     chat = await order(a.page, hamza);
     await expect(chat.locator("[data-chat-confirm-code]")).toBeVisible();
-    await expect(chat.locator("[data-chat-placed]")).toHaveCount(0);
+    expect(sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${hamza}'`)).toBe("0");
     await a.ctx.close();
 
     // Hamza on his own phone (a different screen): phone only is enough.
