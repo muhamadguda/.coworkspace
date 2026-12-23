@@ -36,6 +36,7 @@ export type Settings = {
   voice_rpm?: number;
   voice_rpd?: number;
   voice_cap_usd?: number;
+  voice_nudges?: boolean;
   updated_at?: string;
 };
 

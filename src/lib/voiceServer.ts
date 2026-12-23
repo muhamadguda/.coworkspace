@@ -43,9 +43,13 @@ export type VoiceContext = {
   allowed: Set<string>;
   catalog: Catalog;
   placeId: string | null;
+  /** Every item this customer can see: the public menu plus their own custom items. */
+  items: MenuItem[];
+  priceOf: (id: string) => number;
+  vip: { time_pct: number; fnb_pct: number } | null;
 };
 
-type Mine = { exclusive?: boolean; items?: MenuItem[] } | null;
+type Mine = { exclusive?: boolean; items?: MenuItem[]; vip?: { time_pct: number; fnb_pct: number } | null } | null;
 
 /** Live data for one request: the public catalog (menu, rooms, events) and this customer's own menu and prices. */
 export async function loadContext(
@@ -66,17 +70,19 @@ export async function loadContext(
   const index = indexMenu(publicItems, ownItems);
   const allowed = new Set<string>(exclusive ? ownItems.map((i) => i.id) : [...publicItems.map((i) => i.id), ...ownItems.map((i) => i.id)]);
   const price = new Map(ownItems.map((i) => [i.id, Number(i.price)]));
+  const priceOf = (id: string) => price.get(id) ?? Number(publicItems.find((i) => i.id === id)?.price ?? 0);
+  const items = [...publicItems.filter((i) => !price.has(i.id)), ...ownItems];
   const p = place.data as { id: string; name_ar: string; name_en: string } | null;
   const system = buildStaticPrompt({ venueName: catalog.settings?.venue_name || "dots", faq: opts.faq, publicItems, aliases: opts.aliases, index });
   const dynamic = buildDynamicPrompt({
     index,
     ownItems,
-    priceOf: (id) => price.get(id) ?? Number(publicItems.find((i) => i.id === id)?.price ?? 0),
+    priceOf,
     exclusive,
     aliases: opts.aliases,
     placeName: p ? `${p.name_ar} / ${p.name_en}` : null,
     events: eventLines(catalog.events),
     rooms: roomLines(catalog),
   });
-  return { system, dynamic, index, allowed, catalog, placeId: p?.id ?? null };
+  return { system, dynamic, index, allowed, catalog, placeId: p?.id ?? null, items, priceOf, vip: own?.vip ?? null };
 }

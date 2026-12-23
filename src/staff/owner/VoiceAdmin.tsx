@@ -22,6 +22,7 @@ type Summary = {
   quota: number;
   paused_until: string | null;
   status: "on" | "off" | "paused" | "quota";
+  by_path?: Record<string, { n: number; cost_usd: number }>;
   flags: { at: string; flag: string; transcript: string | null; place_ar: string; place_en: string }[];
 };
 
@@ -42,6 +43,7 @@ function VoiceAdminBody() {
   const [rpm, setRpm] = useState(String(s.voice_rpm ?? 10));
   const [rpd, setRpd] = useState(String(s.voice_rpd ?? 500));
   const [cap, setCap] = useState(String(s.voice_cap_usd ?? 1));
+  const [nudges, setNudges] = useState(s.voice_nudges !== false);
   const [busy, setBusy] = useState(false);
   const [sum, setSum] = useState<Summary | null>(null);
 
@@ -66,6 +68,7 @@ function VoiceAdminBody() {
       voice_rpm: Math.min(1000, Math.max(1, Math.round(Number(rpm) || 10))),
       voice_rpd: Math.min(100000, Math.max(1, Math.round(Number(rpd) || 500))),
       voice_cap_usd: Math.min(1000, Math.max(0, Number(cap) || 0)),
+      ...(s.voice_nudges !== undefined ? { voice_nudges: nudges } : {}),
       updated_at: new Date().toISOString(),
     };
     const { error } = await supabase().from("settings").update(row).eq("id", 1);
@@ -82,6 +85,7 @@ function VoiceAdminBody() {
       <SectionTitle action={<Button variant="primary" busy={busy} disabled={!online} onClick={save}>{t("common.save")}</Button>}>{t("vo.title")}</SectionTitle>
       <p className="text-sm text-muted">{t("vo.hint")}</p>
       <Toggle id="vo-enabled" checked={enabled} onChange={setEnabled} label={t("vo.enabled")} />
+      {s.voice_nudges !== undefined ? <Toggle id="vo-nudges" checked={nudges} onChange={setNudges} label={t("vo.nudges")} /> : null}
       <Field label={t("vo.faq")} hint={t("vo.faqHint")}>
         <Textarea id="vo-faq" rows={6} maxLength={8000} value={faq} onChange={(e) => setFaq(e.target.value)} />
       </Field>
@@ -103,6 +107,17 @@ function VoiceAdminBody() {
             <div><dt className="text-muted">{t("vo.perOrder")}</dt><dd className="num font-bold">{sum.cost_per_order_usd == null ? "–" : `$${Number(sum.cost_per_order_usd).toFixed(4)}`}</dd></div>
             <div><dt className="text-muted">{t("vo.quota")}</dt><dd className="num font-bold">{sum.quota_used} / {sum.quota}</dd></div>
           </dl>
+          {sum.by_path && Object.keys(sum.by_path).length ? (
+            <div className="grid gap-1 text-sm">
+              <h3 className="font-semibold">{t("vo.paths")}</h3>
+              {Object.entries(sum.by_path).map(([p, v]) => (
+                <p key={p} className="flex justify-between gap-3">
+                  <span>{t(`vo.path.${p}` as DictKey)}</span>
+                  <span className="num">{v.n} · ${Number(v.cost_usd).toFixed(4)}</span>
+                </p>
+              ))}
+            </div>
+          ) : null}
           <h3 className="font-semibold">{t("vo.flags")}</h3>
           {sum.flags.length ? (
             <ul className="grid gap-2 text-sm">
