@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
-import { errorCode, supabase } from "@/lib/supabase";
+import { errorCode, rpc, supabase } from "@/lib/supabase";
 import { round2 } from "@/lib/billing";
 import type { StaffProfile } from "@/lib/types";
-import { addDays, dayRate, lateMinutes, loanBalance, monthRange, payslip, weekStart, workedMinutes, type MoneyEntry, type MoneyKind, type Shift, type ShiftStatus } from "@/lib/staffpay";
+import { addDays, dayRate, hhmm, lateMinutes, loanBalance, monthRange, payslip, uncovered, weekStart, workedMinutes, type MoneyEntry, type MoneyKind, type Shift, type ShiftStatus } from "@/lib/staffpay";
 import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Segmented, Select, Sheet, cx, useToast } from "@/components/ui";
 import { NavSection, SectionNav } from "../SectionNav";
 import { useNow, useOnline, useSnap } from "../hooks";
@@ -14,7 +14,7 @@ import { currentBusinessDay } from "../derive";
 const STATUSES: ShiftStatus[] = ["planned", "present", "late", "absent", "excused"];
 const KINDS: MoneyKind[] = ["advance", "loan", "repayment", "deduction", "bonus"];
 const statusTone = { planned: "neutral", present: "free", late: "warn", absent: "busy", excused: "accent" } as const;
-const SHIFT_COLS = "id,user_id,day,starts,ends,status,clock_in,clock_out,note";
+const SHIFT_COLS = "id,user_id,day,starts,ends,status,clock_in,clock_out,note,auto_out";
 const hm = (t: string | null) => (t ? t.slice(0, 5) : "");
 
 /** HH:MM now in Cairo. */
@@ -79,10 +79,11 @@ function Shifts({ people, today }: { people: StaffProfile[]; today: string }) {
   const [adding, setAdding] = useState(false);
   const closeAdd = useCallback(() => setAdding(false), []);
 
-  const fetchWeek = useCallback(
-    () => db<Shift[]>(supabase().from("staff_shifts").select(SHIFT_COLS).gte("day", week).lt("day", addDays(week, 7)).order("day").order("starts")),
-    [week],
-  );
+  // The day before the week too: its overnight shifts cover the first morning. A missed clock out is closed first.
+  const fetchWeek = useCallback(async () => {
+    await rpc("attendance_sweep").catch(() => {});
+    return db<Shift[]>(supabase().from("staff_shifts").select(SHIFT_COLS).gte("day", addDays(week, -1)).lt("day", addDays(week, 7)).order("day").order("starts"));
+  }, [week]);
   const load = useCallback(async () => setShifts(await fetchWeek()), [fetchWeek]);
   useEffect(() => {
     let alive = true;
@@ -104,6 +105,7 @@ function Shifts({ people, today }: { people: StaffProfile[]; today: string }) {
     await load();
   }
 
+  const snap = useSnap();
   const name = (id: string) => people.find((p) => p.user_id === id)?.name ?? "—";
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "numeric", timeZone: "UTC" });
@@ -131,6 +133,7 @@ function Shifts({ people, today }: { people: StaffProfile[]; today: string }) {
                   {fmtDay(d)} {d === today ? <Pill tone="accent">{t("common.today")}</Pill> : null}
                 </div>
                 {list.length === 0 ? <span className="text-sm text-muted">{t("sp.noShifts")}</span> : null}
+                <Gaps day={d} shifts={shifts} open={snap.settings.open_time} close={snap.settings.close_time} />
                 {list.map((s) => (
                   <ShiftRow key={`${s.id}|${s.clock_in}|${s.clock_out}`} s={s} name={name(s.user_id)} isToday={d === today} onChanged={load} />
                 ))}
@@ -140,7 +143,62 @@ function Shifts({ people, today }: { people: StaffProfile[]; today: string }) {
         </div>
       )}
       {adding ? <AddShift people={people} week={week} days={days} fmtDay={fmtDay} onClose={closeAdd} onSaved={load} /> : null}
+      <ShiftLog week={week} shifts={shifts} name={name} version={shifts} />
     </>
+  );
+}
+
+/** Time in the day no shift covers (within opening hours, if set). */
+function Gaps({ day, shifts, open, close }: { day: string; shifts: Shift[]; open?: string | null; close?: string | null }) {
+  const { t } = useI18n();
+  const gaps = uncovered(day, shifts, open ? open.slice(0, 5) : null, close ? close.slice(0, 5) : null);
+  if (!gaps.length) return null;
+  return (
+    <span className="text-sm font-semibold text-warn">
+      {t("sp.uncovered")}: <span className="num" dir="ltr">{gaps.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(", ")}</span>
+    </span>
+  );
+}
+
+type LogRow = { at: string; action: string; by: string | null; shift_id: string; old: Partial<Shift> | null; new: Partial<Shift> | null };
+
+/** Every change to this week's shifts: who made it and what changed. */
+function ShiftLog({ week, name, version }: { week: string; shifts: Shift[] | null; name: (id: string) => string; version: unknown }) {
+  const { t, time } = useI18n();
+  const [rows, setRows] = useState<LogRow[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    rpc<LogRow[]>("owner_shift_log", { p_from: addDays(week, -1), p_to: addDays(week, 6) })
+      .then((r) => alive && setRows(r))
+      .catch(() => alive && setRows([]));
+    return () => {
+      alive = false;
+    };
+  }, [open, week, version]);
+  const FIELDS = ["day", "starts", "ends", "status", "clock_in", "clock_out", "note"] as const;
+  const show = (v: unknown) => (v == null || v === "" ? "—" : String(v).slice(0, 10).replace(/^(\d\d:\d\d):\d\d$/, "$1"));
+  return (
+    <Card className="p-3 grid gap-2">
+      <button type="button" className="font-bold text-start" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+        {open ? "▾" : "▸"} {t("sp.log")}
+      </button>
+      {open && !rows ? <span className="text-sm text-muted">{t("common.loading")}</span> : null}
+      {open && rows && !rows.length ? <span className="text-sm text-muted">{t("sp.logEmpty")}</span> : null}
+      {open && rows?.map((r, i) => {
+        const who = name(String(r.new?.user_id ?? r.old?.user_id ?? ""));
+        const changed = r.old && r.new ? FIELDS.filter((f) => show(r.old![f]) !== show(r.new![f])) : [];
+        return (
+          <div key={i} className="text-sm border-t-2 border-line pt-1">
+            <span className="num text-muted">{new Date(r.at).toLocaleDateString("en-GB", { day: "numeric", month: "numeric", timeZone: "Africa/Cairo" })} {time(r.at)}</span>
+            {" · "}<span className="font-semibold">{r.action === "shift_auto_out" ? t("sp.autoOut") : (r.by ?? "—")}</span>
+            {" · "}{t(`sp.log.${r.action}` as "sp.log.shift_update")} {who}
+            {changed.length ? <span className="num" dir="ltr"> ({changed.map((f) => `${f}: ${show(r.old![f])} → ${show(r.new![f])}`).join(", ")})</span> : null}
+          </div>
+        );
+      })}
+    </Card>
   );
 }
 
@@ -170,6 +228,7 @@ function ShiftRow({ s, name, isToday, onChanged }: { s: Shift; name: string; isT
         <span className="num text-sm text-muted" dir="ltr">{hm(s.starts)} – {hm(s.ends)}{s.note ? ` · ${s.note}` : ""}</span>
       </span>
       <Pill tone={statusTone[s.status]}>{t(`sp.st.${s.status}`)}{late ? ` +${late}′` : ""}</Pill>
+      {s.auto_out ? <Pill tone="warn">{t("sp.autoOut")}</Pill> : null}
       {worked ? <span className="text-sm text-muted">{dur(worked)}</span> : null}
       <Field label={t("sp.status")}>
         <Select id={`sh-st-${s.id}`} className="w-32" value={s.status} disabled={!online} onChange={(e) => save({ status: e.target.value as ShiftStatus })}>

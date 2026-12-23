@@ -11,7 +11,7 @@ import { AlertBar, useAlerts } from "./alerts";
 import { audioReady, keepAwake, unlockAudio } from "./alarm";
 import { carriedFloat, currentBusinessDay } from "./derive";
 import { canReceive, nameOf, openTill, tillsOf, waitingTill } from "@/lib/till";
-import { OpenTillForm, ReceiveTillForm, TillBanner } from "./components/TillSheets";
+import { MyShiftLine, OpenTillForm, ReceiveTillForm, ShiftEndBanner, TillBanner } from "./components/TillSheets";
 import { clearLocal, dismissFailed, dispatch, getState, stopStore, useStaff } from "./store";
 import { useIsOwner, useNow, useSnap } from "./hooks";
 import { Board, type StartPreset } from "./views/Board";
@@ -157,6 +157,7 @@ export function Shell() {
       <main className="flex-1 grid gap-4 py-4 content-start" style={{ paddingInline: "max(16px, env(safe-area-inset-left, 0px))", paddingBottom: "max(24px, env(safe-area-inset-bottom, 0px))" }}>
         <FailedOps />
         <TillBanner />
+        <ShiftEndBanner />
         <AlertBar alerts={alerts} muted={muted} onMute={mute} onUnmute={unmute} />
         {active === "board" && <Board key={boardKey} focus={focus} preset={preset} onPresetHandled={() => setPreset(null)} />}
         {active === "orders" && <OrdersView />}
@@ -206,6 +207,7 @@ function ShiftGate({ onStarted }: { onStarted: () => void }) {
             <LangSwitch />
           </div>
         </div>
+        <MyShiftLine />
         {waiting && canReceive(snap, waiting) ? (
           <>
             <ReceiveTillForm till={waiting} onDone={start} />

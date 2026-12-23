@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addDays, dayRate, lateMinutes, loanBalance, monthRange, payslip, spanMinutes, weekStart, workedMinutes } from "./staffpay.ts";
+import { addDays, dayRate, hhmm, lateMinutes, loanBalance, monthRange, payslip, spanMinutes, uncovered, weekStart, workedMinutes } from "./staffpay.ts";
 
 test("weeks start on Saturday", () => {
   assert.equal(weekStart("2026-11-28"), "2026-11-28"); // Sat
@@ -40,4 +40,18 @@ test("payslip and loan balance", () => {
   assert.deepEqual(payslip(6000, e), { salary: 6000, bonus: 100, advance: 500, deduction: 200, repayment: 300, net: 5100 });
   assert.equal(loanBalance(e), 1700);
   assert.equal(dayRate(6000), 200);
+});
+
+test("uncovered time: gaps no shift covers, overnight shifts count for the early hours", () => {
+  const sh = (day: string, starts: string, ends: string, status: "planned" | "absent" = "planned") => ({ day, starts, ends, status });
+  // Nour 18:00 to 06:00 every night; Simba 06:00 to 14:00 on Dec 23 only.
+  const list = [sh("2026-12-22", "18:00", "06:00"), sh("2026-12-23", "18:00", "06:00"), sh("2026-12-23", "06:00", "14:00")];
+  assert.deepEqual(uncovered("2026-12-23", list), [[840, 1080]]); // 14:00 to 18:00
+  assert.deepEqual(uncovered("2026-12-23", list.slice(0, 2)), [[360, 1080]]); // 06:00 to 18:00
+  assert.deepEqual(uncovered("2026-12-23", [...list.slice(0, 2), sh("2026-12-23", "06:00", "18:00", "absent")]), [[360, 1080]]);
+  assert.deepEqual(uncovered("2026-12-23", list, "10:00", "02:00"), [[840, 1080]]); // open 10:00 to 02:00
+  assert.deepEqual(uncovered("2026-12-24", list), [[360, 1440]]);
+  assert.deepEqual(uncovered("2026-12-25", []), [[0, 1440]]);
+  assert.equal(hhmm(1080), "18:00");
+  assert.equal(hhmm(1440 + 120), "02:00");
 });

@@ -276,6 +276,8 @@ export type Till = {
   mismatch: boolean;
 };
 export type TeamMember = { user_id: string; name: string; role: Role };
+/** My planned shift now (or starting within 3 hours). Times are Cairo HH:MM:SS; *_at are instants. */
+export type MyShift = { id: string; day: string; starts: string; ends: string; status: string; clock_in: string | null; clock_out: string | null; start_at: string; end_at: string };
 
 export type Snapshot = {
   server_time: string;
@@ -310,6 +312,8 @@ export type Snapshot = {
   tills?: Till[];
   till_totals?: TillTotals | null;
   team?: TeamMember[];
+  my_shift?: MyShift | null;
+  next_shift?: { user_id: string; start_at: string } | null;
 };
 
 export type ExpenseCategory = "rent" | "salaries" | "utilities" | "internet" | "supplies" | "maintenance" | "marketing" | "other";
