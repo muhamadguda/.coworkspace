@@ -4,8 +4,10 @@ import { formatClock, formatMoney } from "@/lib/i18n";
 import { printHtml, receiptHtml, type ReceiptData, type ReceiptLine } from "@/lib/print";
 import { openWhatsApp } from "@/lib/phone";
 import type { DictKey } from "@/lib/dict";
-import type { Bill, Lang, Snapshot } from "@/lib/types";
+import type { Bill, Lang, Segment, Session, Snapshot } from "@/lib/types";
 import { activeBundlesOf, billRoomAmount, billItemsTotal, bundleUseOfSession, customerById, dayStats, fmtHours, itemsOf, liveRoomFee, ordersOfBill, placeById } from "./derive";
+import { timeRows } from "@/lib/timeBill";
+import { supabase } from "@/lib/supabase";
 import { billTotals } from "@/lib/billing";
 import { billVipOff } from "./reducer";
 import { pct, vipWins } from "@/lib/vip";
@@ -15,6 +17,37 @@ type T = (k: DictKey, v?: Record<string, string | number>) => string;
 
 const fmtDate = (iso: string, lang: Lang) =>
   new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { timeZone: "Africa/Cairo", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+
+// The counter's snapshot only carries sessions of open bills. Sessions of closed bills are kept here
+// (seen before checkout, or fetched for the recent bills list) so a reprint still shows the time details.
+const seenSessions = new Map<string, { session: Session; segments: Segment[] }>();
+
+function sessionOf(snap: Snapshot, id: string): { session: Session; segments: Segment[] } | null {
+  const session = snap.sessions.find((x) => x.id === id);
+  if (session) {
+    const got = { session, segments: snap.segments.filter((g) => g.session_id === id) };
+    seenSessions.set(id, got);
+    return got;
+  }
+  return seenSessions.get(id) ?? null;
+}
+
+/** Fetches the sessions of these bills that the snapshot no longer carries. Quietly does nothing offline. */
+export async function loadBillSessions(snap: Snapshot, bills: Bill[]): Promise<void> {
+  const ids = [...new Set(bills.map((b) => b.session_id).filter((x): x is string => !!x))].filter((id) => !snap.sessions.some((x) => x.id === id) && !seenSessions.has(id));
+  if (!ids.length) return;
+  try {
+    const sb = supabase();
+    const [ss, gs] = await Promise.all([sb.from("room_sessions").select("*").in("id", ids), sb.from("session_segments").select("*").in("session_id", ids)]);
+    if (ss.error || gs.error) return;
+    for (const session of (ss.data ?? []) as Session[]) {
+      const segments = ((gs.data ?? []) as Segment[]).filter((g) => g.session_id === session.id).map((g) => ({ ...g, rate: Number(g.rate) }));
+      seenSessions.set(session.id, { session, segments });
+    }
+  } catch {
+    // offline: the reprint shows the time line without its breakdown
+  }
+}
 
 type BillOpts = { preBill?: boolean; discount?: { kind: "amount" | "percent" | null; value: number } };
 
@@ -30,7 +63,11 @@ export function whatsappBill(snap: Snapshot, bill: Bill, lang: Lang, t: T) {
   const out: string[] = [`*${d.venue.name} · ${d.title}*`];
   for (const m of d.meta) if (m.value) out.push(m.label ? `${m.label}: ${m.value}` : m.value);
   out.push("");
-  for (const l of d.lines) out.push(`${l.qty && l.qty > 1 ? `${l.qty}× ` : ""}${l.label}: ${formatMoney(l.amount)}${l.sub ? `\n  ${l.sub}` : ""}`);
+  for (const l of d.lines) {
+    out.push(`${l.qty && l.qty > 1 ? `${l.qty}× ` : ""}${l.label}: ${formatMoney(l.amount)}`);
+    for (const x of l.details ?? []) out.push(`  ${x.label}${x.amount != null ? `: ${formatMoney(x.amount)}` : ""}${x.note ? `\n  ${x.note}` : ""}`);
+    if (l.sub) out.push(`  ${l.sub}`);
+  }
   out.push("");
   for (const x of d.totals) out.push(x.strong ? `*${x.label}: ${formatMoney(x.value)}*` : `${x.label}: ${formatMoney(x.value)}`);
   for (const x of d.payments ?? []) out.push(`${x.label}: ${formatMoney(x.value)}`);
@@ -67,17 +104,28 @@ function buildBillReceipt(snap: Snapshot, bill: Bill, lang: Lang, t: T, opts: Bi
   const now = new Date();
   const room = billRoomAmount(snap, bill, now);
   if (bill.session_id && (room.amount > 0 || bundleUseOfSession(snap, bill.session_id).length)) {
-    const sess = snap.sessions.find((s) => s.id === bill.session_id);
+    const found = sessionOf(snap, bill.session_id);
     let sub: string | undefined;
-    if (sess) {
-      const fee = liveRoomFee(snap, sess, sess.ended_at ? new Date(sess.ended_at) : now, sess.overstay_charged ?? true);
-      sub = fee.lines.map((l) => `${nm(snap.modes.find((m) => m.id === l.mode_id))} ${formatClock(l.minutes)} × ${formatMoney(l.rate)}`).join(" · ");
+    let details: ReceiptLine["details"];
+    if (found) {
+      const { session: sess, segments } = found;
+      const end = sess.ended_at ? new Date(sess.ended_at) : now;
+      const fee = liveRoomFee({ ...snap, sessions: [sess, ...snap.sessions.filter((x) => x.id !== sess.id)], segments: [...segments, ...snap.segments.filter((g) => g.session_id !== sess.id)] }, sess, end, sess.overstay_charged ?? true);
+      details = timeRows({
+        segments,
+        fee,
+        end: sess.ended_at,
+        nowMs: now.getTime(),
+        lang,
+        modeName: (id) => nm(snap.modes.find((m) => m.id === id)),
+        words: { span: t("r.span"), now: t("r.now"), extra: t("ss.minimumOrRounding"), happy: t("hh.title") },
+        money: formatMoney,
+      });
       const used = bundleUseOfSession(snap, sess.id);
-      const gross = fee.fee;
-      if (used.length) sub = `${sub} · ${t("bu.used")}: ${used.map((u) => `${formatClock(u.minutes)} −${formatMoney(u.amount)}`).join(", ")}`;
-      else if (room.amount !== gross) sub = `${sub} (${formatMoney(gross)})`;
+      if (used.length) sub = `${t("bu.used")}: ${used.map((u) => `${formatClock(u.minutes)} −${formatMoney(u.amount)}`).join(", ")}`;
+      else if (room.amount !== fee.fee) sub = t("r.shareOf", { total: formatMoney(fee.fee) });
     }
-    lines.push({ label: t("ss.roomFee"), amount: room.amount, sub });
+    lines.push({ label: t("ss.roomFee"), amount: room.amount, details, sub });
   }
   const closed = bill.status === "closed";
   const items = billItemsTotal(snap, bill.id);
