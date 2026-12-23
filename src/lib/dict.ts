@@ -1155,6 +1155,27 @@ export const dict = {
   "rc.u.ml": ["مللي", "ml"],
   "rc.u.l": ["لتر", "l"],
   "rc.u.pcs": ["قطعة", "pcs"],
+  // VIP customers
+  "vip.tag": ["VIP", "VIP"],
+  "vip.crown": ["عميل VIP", "VIP customer"],
+  "vip.time": ["VIP · {p} من الوقت", "VIP · {p} off time"],
+  "vip.fnb": ["VIP · {p} من الأكل والمشروبات", "VIP · {p} off food & drinks"],
+  "vip.wins": ["VIP بيخصم {amount} لوحده. أي خصم تاني بيتطبق بس لو أكبر، ومفيش جمع بينهم.", "VIP takes {amount} off by itself. Another discount only applies if it's bigger; they never add up."],
+  "vip.beaten": ["الخصم ده أكبر من VIP ({amount})، فهو اللي هيتطبق لوحده.", "This discount is bigger than VIP ({amount}), so it applies instead."],
+  "vip.voucherUnused": ["VIP أكبر، فالكوبون مش هيتستخدم ويفضل زي ما هو.", "VIP is bigger, so the voucher isn't used and stays as it was."],
+  "vip.ownerHint": ["تاج على اسمه، وخصم تلقائي عند الحساب.", "Crown on their name and an automatic discount at checkout."],
+  "vip.ownRates": ["نِسَب خاصة بيه (سيبها فاضية = نِسَب المكان: {time} وقت، {fnb} أكل)", "Own rates (leave empty for the shop's: {time} time, {fnb} food)"],
+  "vip.timePct": ["% خصم الوقت", "% off time"],
+  "vip.fnbPct": ["% خصم الأكل والمشروبات", "% off food & drinks"],
+  "vip.settings": ["خصم عملاء VIP", "VIP customer discount"],
+  "vip.settingsHint": ["بيتطبق لوحده عند الحساب على كل عميل VIP. الخصم الأكبر بيكسب، ومفيش جمع مع خصم أو كوبون. باقات الساعات مش عليها خصم.", "Applied by itself at checkout for every VIP customer. The bigger discount wins; it never adds up with a typed discount or a voucher. Hour packs get no VIP discount."],
+  "vip.customerNote": ["إنت عميل VIP: {time} من الوقت و{fnb} من الأكل والمشروبات، بيتخصموا لوحدهم عند الحساب.", "You're a VIP: {time} off time and {fnb} off food & drinks, taken off by itself at checkout."],
+  "vip.estimated": ["خصم VIP (تقريبي)", "VIP discount (estimate)"],
+  "vip.discount": ["خصم VIP", "VIP discount"],
+  "vip.timeLine": ["VIP · خصم الوقت", "VIP · time off"],
+  "vip.fnbLine": ["VIP · خصم الأكل والمشروبات", "VIP · food & drinks off"],
+  "err.vip_account": ["حساب المحطة أو التيك أواي مينفعش يبقى VIP.", "A station or takeaway account can't be VIP."],
+  "err.bad_percent": ["النسبة لازم تكون من 0 لـ 100.", "Percent must be 0 to 100."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type DictKey = keyof typeof dict;

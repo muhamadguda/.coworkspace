@@ -74,6 +74,7 @@ function GeneralSettings() {
       min_session_minutes: Number(v.min_session_minutes) || 0, billing_step_minutes: Math.max(1, Number(v.billing_step_minutes) || 1),
       grace_minutes: Number(v.grace_minutes) || 0, day_rollover_hour: Number(v.day_rollover_hour) || 0, booking_warning_minutes: Number(v.booking_warning_minutes) || 0,
       staff_discount_max_percent: Number(v.staff_discount_max_percent) || 0, staff_discount_max_amount: Number(v.staff_discount_max_amount) || 0,
+      vip_time_pct: Math.min(100, Math.max(0, Number(v.vip_time_pct) || 0)), vip_fnb_pct: Math.min(100, Math.max(0, Number(v.vip_fnb_pct) || 0)),
       google_review_url: (v.google_review_url ?? "").trim(),
       loyalty_every: Math.min(100, Math.max(0, Math.round(Number(v.loyalty_every) || 0))),
       loyalty_reward_minutes: Math.min(1440, Math.max(0, Math.round(Number(v.loyalty_reward_minutes) || 0))),
@@ -119,6 +120,12 @@ function GeneralSettings() {
         <legend className="font-semibold mb-2">{t("st.discountCaps")}</legend>
         <Field label={t("st.maxPercent")}><Input id="st-pct" numeric {...num("staff_discount_max_percent")} /></Field>
         <Field label={t("st.maxAmount")}><Input id="st-amt" numeric {...num("staff_discount_max_amount")} /></Field>
+      </fieldset>
+      <fieldset className="grid gap-3 sm:grid-cols-3">
+        <legend className="font-semibold mb-2">{t("vip.settings")}</legend>
+        <p className="text-sm text-muted sm:col-span-3">{t("vip.settingsHint")}</p>
+        <Field label={t("vip.timePct")}><Input id="st-vip-time" numeric {...num("vip_time_pct")} /></Field>
+        <Field label={t("vip.fnbPct")}><Input id="st-vip-fnb" numeric {...num("vip_fnb_pct")} /></Field>
       </fieldset>
       <fieldset className="grid gap-3 sm:grid-cols-3">
         <legend className="font-semibold mb-2">{t("st.growth")}</legend>

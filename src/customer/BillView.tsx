@@ -10,7 +10,8 @@ import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { isOpenBooking } from "@/lib/pricing";
 import type { ChosenOption, OptionGroup, OrderStatus } from "@/lib/types";
 import { ChoicePicker, selList, selOf } from "@/components/ChoicePicker";
-import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Sheet, Toggle, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SectionTitle, Sheet, Toggle, VipCrown, useToast } from "@/components/ui";
+import { vipOff } from "@/lib/vip";
 import { getIdentity, setIdentity } from "./local";
 
 type BillData = {
@@ -37,6 +38,8 @@ type BillData = {
   happy_hours?: HappyHour[];
   offers_opt_in?: boolean;
   events?: { id: string; title_ar: string; title_en: string; starts_at: string; seats: number }[];
+  /** VIP rates, and what the food & drinks on the open bill come to (menu lines only). */
+  vip?: { time_pct: number; fnb_pct: number; fnb_total: number } | null;
 };
 
 export function BillView() {
@@ -143,13 +146,16 @@ export function BillView() {
   const credit = fee && bundle ? bundleCredit(fee, bundle.minutes_left, bundle.mode_id) : null;
   const liveFee = fee ? round2(fee.fee - (credit?.amount ?? 0)) : 0;
   const roomAmount = s ? (s.status === "active" ? (s.is_booker ? liveFee : 0) : b!.room_fee_share) : b?.room_fee_share ?? 0;
-  const total = round2(itemsTotal + roomAmount);
+  // VIP: an estimate of what comes off at checkout (staff may give a bigger discount instead; they never add up).
+  const vip = b && data.vip ? vipOff(data.vip, roomAmount, data.vip.fnb_total) : null;
+  const total = round2(itemsTotal + roomAmount - (vip?.total ?? 0));
 
   return (
     <div className="grid gap-5">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <div className="font-display text-2xl font-bold">{data.customer.name || data.customer.phone}</div>
+          <div className="font-display text-2xl font-bold flex items-center gap-2">{data.customer.name || data.customer.phone} {data.vip ? <VipCrown c={{ vip: true }} /> : null}</div>
+          {data.vip ? <div className="text-sm font-semibold text-warn" data-vip-note>{t("vip.customerNote", { time: `${data.vip.time_pct}%`, fnb: `${data.vip.fnb_pct}%` })}</div> : null}
           <div className="text-sm text-muted">
             {t("common.code")}: <span className="num font-semibold">{data.customer.code}</span>
           </div>
@@ -224,6 +230,7 @@ export function BillView() {
             <Row label={t("c.itemsTotal")} value={money(itemsTotal)} />
             {s ? <Row label={t("c.roomTime")} value={money(roomAmount)} /> : null}
             {fee && fee.happyOff > 0 ? <Row label={t("hh.saved")} value={`−${money(fee.happyOff)}`} /> : null}
+            {vip && vip.total > 0 ? <Row label={t("vip.estimated")} value={`−${money(vip.total)}`} /> : null}
             <Row label={s?.status === "active" ? t("c.estimatedTotal") : t("common.total")} value={money(total)} strong />
           </div>
         </Card>

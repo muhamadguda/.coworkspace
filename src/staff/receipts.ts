@@ -7,6 +7,8 @@ import type { DictKey } from "@/lib/dict";
 import type { Bill, Lang, Snapshot } from "@/lib/types";
 import { activeBundlesOf, billRoomAmount, billItemsTotal, bundleUseOfSession, customerById, dayStats, fmtHours, itemsOf, liveRoomFee, ordersOfBill, placeById } from "./derive";
 import { billTotals } from "@/lib/billing";
+import { billVipOff } from "./reducer";
+import { pct, vipWins } from "@/lib/vip";
 import { isTakeaway, whoLabel } from "@/lib/takeaway";
 
 type T = (k: DictKey, v?: Record<string, string | number>) => string;
@@ -79,11 +81,21 @@ function buildBillReceipt(snap: Snapshot, bill: Bill, lang: Lang, t: T, opts: Bi
   }
   const closed = bill.status === "closed";
   const items = billItemsTotal(snap, bill.id);
+  // VIP: on a closed bill its two lines as charged; on a pre-bill what VIP takes off now (bigger discount wins, no stacking).
+  const typed = billTotals(items, room.amount, opts.discount ?? { kind: null, value: 0 });
+  const vip = closed ? null : billVipOff(snap, bill, room.amount);
+  const vipOn = !closed && vipWins(vip, typed.discountAmount);
   const tot = closed
     ? { subtotal: bill.subtotal ?? 0, discountAmount: bill.discount_amount, total: bill.total ?? 0 }
-    : billTotals(items, room.amount, opts.discount ?? { kind: null, value: 0 });
+    : vipOn ? billTotals(items, room.amount, { kind: "amount", value: vip!.total }) : typed;
   const totals = [{ label: t("common.subtotal"), value: tot.subtotal }];
-  if (tot.discountAmount > 0) totals.push({ label: `${t("co.discount")}${bill.discount_reason ? ` (${bill.discount_reason})` : ""}`, value: -tot.discountAmount });
+  if (closed && bill.discount_kind === "vip") {
+    if (bill.vip_time_off) totals.push({ label: t("vip.timeLine"), value: -bill.vip_time_off });
+    if (bill.vip_fnb_off) totals.push({ label: t("vip.fnbLine"), value: -bill.vip_fnb_off });
+  } else if (vipOn) {
+    if (vip!.time > 0) totals.push({ label: t("vip.time", { p: pct(vip!.time_pct) }), value: -vip!.time });
+    if (vip!.fnb > 0) totals.push({ label: t("vip.fnb", { p: pct(vip!.fnb_pct) }), value: -vip!.fnb });
+  } else if (tot.discountAmount > 0) totals.push({ label: `${t("co.discount")}${bill.discount_reason ? ` (${bill.discount_reason})` : ""}`, value: -tot.discountAmount });
   totals.push({ label: t("common.total"), value: tot.total, strong: true } as { label: string; value: number; strong?: boolean });
   const pays = closed ? snap.payments.filter((p) => p.bill_id === bill.id && p.kind === "bill" && !p.voided_at) : [];
   const payments = pays.map((p) => ({ label: t(`co.${p.method}` as DictKey), value: p.amount }));

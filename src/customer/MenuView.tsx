@@ -6,14 +6,14 @@ import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import { round2 } from "@/lib/billing";
 import type { CartLine, Catalog, ChosenOption, MenuItem, OrderStatus } from "@/lib/types";
-import { Button, Card, Empty, Field, Input, Pill, SearchInput, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, Sheet, Textarea, Toggle, VipCrown, cx, useToast } from "@/components/ui";
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { addMyOrder, getFavorites, getIdentity, getLastOrder, getMyOrders, setIdentity, setLastOrder, setQrPlace, toggleFavorite, subscribeSaved, type QrPlace } from "./local";
 import { NotifyButton } from "@/components/NotifyButton";
 
 const NO_FAVS: string[] = [];
 
-type Mine = { exclusive?: boolean; station: { id: string; name: string } | null; menus: { id: string; name_ar: string; name_en: string; item_ids: string[] }[]; items: MenuItem[] };
+type Mine = { exclusive?: boolean; vip?: { time_pct: number; fnb_pct: number } | null; station: { id: string; name: string } | null; menus: { id: string; name_ar: string; name_en: string; item_ids: string[] }[]; items: MenuItem[] };
 
 export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog: Catalog; place: QrPlace | null; onRefresh: () => void }) {
   const { t, n, money } = useI18n();
@@ -113,6 +113,13 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
   return (
     <div className="grid gap-6 pb-28">
       {!place ? <p className="text-sm text-muted border-s-4 border-accent ps-3">{t("c.noPlace")}</p> : <CallStaff place={place} />}
+
+      {mine?.vip ? (
+        <p className="text-sm font-semibold border-s-4 border-warn ps-3 flex flex-wrap items-center gap-2" data-vip-note>
+          <VipCrown c={{ vip: true }} />
+          <span>{t("vip.customerNote", { time: `${mine.vip.time_pct}%`, fnb: `${mine.vip.fnb_pct}%` })}</span>
+        </p>
+      ) : null}
 
       <MyOrders key={ordersTick} />
 

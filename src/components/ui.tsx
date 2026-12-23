@@ -297,3 +297,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 export const useToast = () => useContext(ToastCtx);
+
+/** VIP crown next to a customer's name. Shows nothing for anyone else (station and takeaway accounts are never VIP). */
+export function VipCrown({ c, className }: { c?: { vip?: boolean | null; phone?: string | null } | null; className?: string }) {
+  const { t } = useI18n();
+  if (!c?.vip || /^(station|takeaway)-/.test(c.phone ?? "")) return null;
+  return (
+    <span data-vip role="img" aria-label={t("vip.crown")} title={t("vip.crown")} className={cx("inline-flex items-center gap-0.5 align-middle shrink-0 text-[0.8em] font-bold leading-none text-warn", className)}>
+      <svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="currentColor" aria-hidden>
+        <path d="M3 7.5l4.5 3.5L12 4l4.5 7L21 7.5 19 18H5L3 7.5zM5 19.5h14V21H5z" />
+      </svg>
+      <span>{t("vip.tag")}</span>
+    </span>
+  );
+}
