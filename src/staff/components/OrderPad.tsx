@@ -5,7 +5,7 @@ import { isTakeaway } from "@/lib/takeaway";
 import { useI18n } from "@/lib/i18n";
 import { round2 } from "@/lib/billing";
 import type { MenuItem } from "@/lib/types";
-import { Button, Input, Pill, SearchInput, Sheet, cx, useToast } from "@/components/ui";
+import { Button, Input, Pill, SearchInput, Sheet, VipCrown, cx, useToast } from "@/components/ui";
 import { matchesSearch } from "@/lib/search";
 import { padItems, type BillMenu } from "@/lib/padMenu";
 import { fetchBillMenu } from "../padMenuCache";
@@ -92,7 +92,7 @@ export function OrderPad({ billId, customerId, placeId, title, open, onClose }: 
       open={open}
       onClose={onClose}
       wide
-      title={`${t("o.addItems")} · ${title}`}
+      title={<>{`${t("o.addItems")} · ${title}`} <VipCrown c={snap.customers.find((c) => c.id === (snap.aliases?.[customerId] ?? customerId))} /></>}
       footer={
         <Button variant="accent" size="lg" disabled={!lines.length} onClick={submit}>
           {t("o.addToBill")} · <span className="num">{money(total)}</span>

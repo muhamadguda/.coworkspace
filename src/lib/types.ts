@@ -27,6 +27,9 @@ export type Settings = {
   wifi_ssid?: string;
   wifi_password?: string;
   instapay_link?: string;
+  /** VIP: % off time and % off food & drinks, shop-wide (a customer can have their own). */
+  vip_time_pct?: number;
+  vip_fnb_pct?: number;
   updated_at?: string;
 };
 
@@ -101,6 +104,10 @@ export type Customer = {
   outstanding: number;
   created_at?: string;
   offers_opt_in?: boolean;
+  /** VIP: crown on the name, automatic discount at checkout. Own rates are null = the shop's. */
+  vip?: boolean;
+  vip_time_pct?: number | null;
+  vip_fnb_pct?: number | null;
 };
 
 export type Session = {
@@ -135,12 +142,15 @@ export type Bill = {
   room_fee_share: number;
   items_total: number | null;
   subtotal: number | null;
-  discount_kind: "amount" | "percent" | null;
+  discount_kind: "amount" | "percent" | "vip" | null;
   discount_value: number | null;
   discount_amount: number;
   discount_reason: string | null;
   total: number | null;
   pay_later: number;
+  /** VIP lines of the discount, when VIP was the discount that applied. */
+  vip_time_off?: number;
+  vip_fnb_off?: number;
 };
 
 export type OrderStatus = "new" | "accepted" | "served" | "rejected" | "cancelled";

@@ -185,3 +185,35 @@ test("cancel 1 of 3 teas with a reason, then change the sugar before serving", a
   await expect.poll(() => sql(`select options->0->>'choice_id' from order_items where id = '${item}'`)).toBe(second);
   await expect.poll(() => sql(`select qty from order_items where id = '${item}'`)).toBe("2");
 });
+
+test("a VIP customer shows the crown and checkout takes the VIP discount off by itself", async ({ page }) => {
+  const phone = "017" + String(Date.now()).slice(-8);
+  const owner = sql(`select user_id from staff_profiles where phone = '01000000001'`);
+  const asOwner = `select set_config('request.jwt.claims', json_build_object('sub', '${owner}', 'role', 'authenticated')::text, false);`;
+  const cust = crypto.randomUUID();
+  const bill = crypto.randomUUID();
+  sql(`update settings set vip_time_pct = 10, vip_fnb_pct = 20 where id = 1`);
+  sql(`${asOwner} select public.staff_op9('{"id":"${crypto.randomUUID()}","type":"ensure_customer","payload":{"id":"${cust}","phone":"${phone}","name":"VIP Guest"}}'::jsonb);`);
+  sql(`${asOwner} select public.owner_set_vip('${cust}', true);`);
+  sql(`${asOwner} select public.staff_op9('{"id":"${crypto.randomUUID()}","type":"open_bill","payload":{"id":"${bill}","customer_id":"${cust}"}}'::jsonb);`);
+  const tea = sql(`select id from menu_items where name_en = 'Tea'`);
+  sql(`${asOwner} select public.staff_op9('{"id":"${crypto.randomUUID()}","type":"staff_order","payload":{"bill_id":"${bill}","order_id":"${crypto.randomUUID()}","items":[{"id":"${crypto.randomUUID()}","menu_item_id":"${tea}","qty":5,"options":[]}]}}'::jsonb);`);
+  sql(`update bills set room_fee_share = 100 where id = '${bill}'`);
+  const items = Number(sql(`select sum(oi.qty * oi.unit_price) from order_items oi join orders o on o.id = oi.order_id where o.bill_id = '${bill}'`));
+  const fnbOff = Math.round(items * 0.2 * 100) / 100;
+  const total = (100 + items - 10 - fnbOff).toFixed(2);
+
+  await signIn(page);
+  const card = page.locator(`[data-bill="${bill}"]`);
+  await expect(card.locator("[data-vip]")).toBeVisible();
+  await card.getByRole("button", { name: "Checkout" }).click();
+  const co = page.getByRole("dialog").last();
+  await expect(co.locator("[data-vip-time]")).toContainText("10");
+  await expect(co.locator("[data-vip-fnb]")).toContainText(String(fnbOff));
+  await co.getByRole("button", { name: "Rest" }).first().click();
+  await co.getByText("Print receipt").click(); // no print dialog in CI
+  await co.getByRole("button", { name: /Close bill/ }).click();
+
+  await expect.poll(() => sql(`select status || ':' || discount_kind || ':' || total || ':' || vip_time_off from bills where id = '${bill}'`)).toBe(`closed:vip:${total}:10.00`);
+  sql(`update settings set vip_time_pct = 0, vip_fnb_pct = 0 where id = 1`);
+});

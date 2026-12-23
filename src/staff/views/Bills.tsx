@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
-import { Button, Card, Empty, Field, Input, SearchInput, SectionTitle, Sheet, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, SearchInput, SectionTitle, Sheet, VipCrown, useToast } from "@/components/ui";
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import type { Bill } from "@/lib/types";
 import { refresh } from "../store";
@@ -70,8 +70,8 @@ export function BillsView() {
               return (
                 <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                   <div className="grid min-w-0">
-                    <span className="font-semibold truncate">{whoLabel(c, t("bl.takeaway"))} · {p ? n(p) : t("common.counter")}</span>
-                    <span className="text-xs text-muted">{b.closed_at ? time(b.closed_at) : ""}{b.pay_later > 0 ? ` · ${t("co.payLater")} ${money(b.pay_later)}` : ""}{b.discount_amount > 0 ? ` · ${t("co.discount")} ${money(b.discount_amount)}` : ""}</span>
+                    <span className="font-semibold truncate">{whoLabel(c, t("bl.takeaway"))} <VipCrown c={c} /> · {p ? n(p) : t("common.counter")}</span>
+                    <span className="text-xs text-muted">{b.closed_at ? time(b.closed_at) : ""}{b.pay_later > 0 ? ` · ${t("co.payLater")} ${money(b.pay_later)}` : ""}{b.discount_amount > 0 ? ` · ${b.discount_kind === "vip" ? t("vip.discount") : t("co.discount")} ${money(b.discount_amount)}` : ""}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="num font-bold">{money(b.total)}</span>

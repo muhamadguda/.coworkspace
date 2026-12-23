@@ -5,6 +5,7 @@ import { billTotals, businessDayAt, round2 } from "@/lib/billing";
 import { rateFor } from "@/lib/pricing";
 import type { Bill, ChosenOption, MenuItem, Order, OrderItem, Snapshot } from "@/lib/types";
 import { takeawayPhone } from "@/lib/takeaway";
+import { fnbTotal, vipOff, vipRates, vipWins } from "@/lib/vip";
 
 export type OpType =
   | "open_day"
@@ -81,6 +82,18 @@ export function buildOrderItems(s: Snapshot, orderId: string, items: ItemInput[]
     const options = chosenOptions(m, it.options ?? []);
     return [{ id: it.id ?? `${orderId}:${idx}`, order_id: orderId, menu_item_id: m.id, name_ar: m.name_ar, name_en: m.name_en, unit_price: typeof it.unit_price === "number" ? it.unit_price : m.price, qty: it.qty, options, note: it.note ?? "" }];
   });
+}
+
+/** What VIP takes off this open bill right now (null when its customer is not VIP). Mirrors bill_vip_off(). */
+export function billVipOff(s: Snapshot, bill: Bill, roomFee = bill.room_fee_share) {
+  const c = s.customers.find((x) => x.id === (s.aliases?.[bill.customer_id] ?? bill.customer_id));
+  return vipOff(vipRates(c, s.settings), roomFee, billFnbTotal(s, bill.id));
+}
+
+/** Food & drinks on a bill: accepted or served menu lines (hour packs are not menu lines). */
+export function billFnbTotal(s: Snapshot, billId: string) {
+  const live = new Set(s.orders.filter((o) => o.bill_id === billId && (o.status === "accepted" || o.status === "served")).map((o) => o.id));
+  return fnbTotal(s.order_items.filter((i) => live.has(i.order_id)));
 }
 
 export function itemsTotalFor(s: Snapshot, billId: string) {
@@ -270,7 +283,11 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
       const bill = s.bills.find((b) => b.id === p.bill_id);
       if (!bill || bill.status !== "open") return s;
       const items = itemsTotalFor(s, bill.id);
-      const tot = billTotals(items, bill.room_fee_share, { kind: p.discount_kind ?? null, value: Number(p.discount_value) || 0 });
+      const typed = billTotals(items, bill.room_fee_share, { kind: p.discount_kind ?? null, value: Number(p.discount_value) || 0 });
+      // VIP: automatic, and the bigger discount wins (no stacking), as the server does.
+      const vip = billVipOff(s, bill);
+      const vipOn = vipWins(vip, typed.discountAmount);
+      const tot = vipOn ? billTotals(items, bill.room_fee_share, { kind: "amount", value: vip!.total }) : typed;
       const day = businessDay(at, rollover);
       const pays = ((p.payments ?? []) as { id: string; method: "cash" | "instapay" | "vf_cash"; amount: number }[])
         .filter((x) => x.amount > 0)
@@ -286,8 +303,10 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
           : s.cash_outs,
         bills: patch(s.bills, bill.id, () => ({
           status: "closed" as const, closed_at: at, business_day: day, items_total: items, subtotal: tot.subtotal,
-          discount_kind: tot.discountAmount > 0 ? p.discount_kind : null, discount_value: tot.discountAmount > 0 ? Number(p.discount_value) : null,
-          discount_amount: tot.discountAmount, discount_reason: tot.discountAmount > 0 ? p.discount_reason : null, total: tot.total, pay_later: payLater,
+          discount_kind: vipOn ? "vip" : tot.discountAmount > 0 ? p.discount_kind : null,
+          discount_value: vipOn ? null : tot.discountAmount > 0 ? Number(p.discount_value) : null,
+          discount_amount: tot.discountAmount, discount_reason: vipOn ? "VIP" : tot.discountAmount > 0 ? p.discount_reason : null, total: tot.total, pay_later: payLater,
+          vip_time_off: vipOn ? vip!.time : 0, vip_fnb_off: vipOn ? vip!.fnb : 0,
         })),
         payments: [...s.payments.filter((x) => !pays.some((y) => y.id === x.id)), ...pays],
         customers: payLater > 0 ? patch(s.customers, bill.customer_id, (c) => ({ outstanding: round2(c.outstanding + payLater) })) : s.customers,

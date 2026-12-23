@@ -1319,4 +1319,115 @@ begin
   raise notice 'no phone no debt tests: all passed';
 end $nd$;
 
+-- VIP: owner-only flag, automatic time and food & drinks discount at checkout, bigger discount wins.
+do $vip$
+declare uid uuid; sid uuid; c uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); b uuid; tea uuid; v_price numeric; r jsonb; ok boolean;
+  tc uuid := gen_random_uuid(); tb uuid := gen_random_uuid(); fnb numeric; due numeric; pack uuid := gen_random_uuid(); k1 text; k2 text;
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  sid := public.create_auth_user('01000000077', 'vip-pass-123');
+  insert into staff_profiles (user_id, phone, name, role) values (sid, '01000000077', 'VIP Staff', 'staff');
+  update settings set vip_time_pct = 10, vip_fnb_pct = 20, staff_discount_max_percent = 0, staff_discount_max_amount = 0 where id = 1;
+  grant execute on function public.money(numeric) to authenticated; -- for the expected totals below (rolled back)
+  select id, price into tea, v_price from menu_items where active and available and options = '[]'::jsonb and not track_stock and price > 5 order by sort limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01079990051')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01079990052')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', tb, 'customer_id', tc, 'label', 'VIP?')));
+
+  -- Only the owner sets VIP, never on a takeaway or station account, and percents stay 0..100.
+  perform set_config('request.jwt.claims', json_build_object('sub', sid, 'role', 'authenticated')::text, true);
+  begin perform owner_set_vip(c, true); ok := false; exception when others then ok := sqlerrm = 'not_owner'; end;
+  assert ok, 'staff cannot set VIP';
+  begin update customers set vip = true where id = c; exception when others then null; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  assert not (select vip from customers where id = c), 'staff cannot write VIP into the table';
+  begin perform owner_set_vip(tc, true); ok := false; exception when others then ok := sqlerrm = 'vip_account'; end;
+  assert ok, 'a takeaway cannot be VIP';
+  begin perform owner_set_vip(c, true, 120, null); ok := false; exception when others then ok := sqlerrm = 'bad_percent'; end;
+  assert ok, 'percent over 100 refused';
+  perform owner_set_vip(c, true);
+  perform owner_set_vip(c2, true, 50, 0);
+  assert (select vip and vip_time_pct is null from customers where id = c), 'VIP on, shop rates';
+  assert exists (select 1 from jsonb_array_elements(staff_snapshot2()->'customers') x where (x->>'id')::uuid = c and (x->>'vip')::boolean), 'snapshot carries VIP';
+
+  -- 1. Staff checkout of a VIP bill: 10% off time, 20% off food & drinks, an hour pack gets nothing, no cap, no reason.
+  perform set_config('request.jwt.claims', json_build_object('sub', sid, 'role', 'authenticated')::text, true);
+  b := gen_random_uuid();
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 3, 'options', '[]'::jsonb)))));
+  perform set_config('role', 'postgres', true);
+  insert into bundle_plans (id, name_ar, name_en, hours, price, valid_days) values (pack, 'باقة', 'VIP pack', 5, 400, 30);
+  update bills set room_fee_share = 205 where id = b;
+  perform set_config('role', 'authenticated', true);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', gen_random_uuid(), 'plan_id', pack, 'customer_id', c, 'bill_id', b, 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
+  r := bill_vip_off(b);
+  fnb := public.money(3 * v_price * 0.2);
+  assert (r->>'time')::numeric = 20.5 and (r->>'fnb')::numeric = fnb, format('vip off: %s', r);
+  due := public.money(205 + 3 * v_price + 400 - 20.5 - fnb);
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', due)), 'pay_later', 0)));
+  assert (r->>'vip')::boolean and (r->>'total')::numeric = due, format('vip checkout: %s', r);
+  assert (select discount_kind = 'vip' and discount_value is null and discount_amount = public.money(20.5 + fnb) and vip_time_off = 20.5 and vip_fnb_off = fnb and discount_reason = 'VIP' and total = due
+          from bills where id = b), 'bill keeps the VIP lines';
+  assert (select staff_discount_max_percent from settings) = 0, 'staff cap put back';
+
+  -- 2. Reopen: VIP lines cleared, checkout works them out again.
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform owner_reopen_bill(b, 'check vip');
+  assert (select vip_time_off = 0 and vip_fnb_off = 0 and discount_kind is null from bills where id = b), 'reopen clears VIP lines';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  assert (select discount_kind = 'vip' and total = due from bills where id = b), 'closed again with VIP';
+
+  -- 3. A bigger typed discount wins (no stacking); a smaller one loses to VIP and needs no reason.
+  b := gen_random_uuid();
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
+    'discount_kind', 'percent', 'discount_value', 50, 'discount_reason', 'birthday',
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', public.money(2 * v_price * 0.5))), 'pay_later', 0)));
+  assert (select discount_kind = 'percent' and discount_amount = public.money(2 * v_price * 0.5) and vip_fnb_off = 0 from bills where id = b), 'bigger typed discount wins alone';
+  b := gen_random_uuid();
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
+    'discount_kind', 'amount', 'discount_value', 1, 'discount_reason', '',
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', public.money(2 * v_price - public.money(2 * v_price * 0.2)))), 'pay_later', 0)));
+  assert (select discount_kind = 'vip' and discount_amount = public.money(2 * v_price * 0.2) from bills where id = b), 'VIP beats a smaller typed discount';
+
+  -- 4. A smaller voucher loses to VIP and is not used up; own rates replace the shop's.
+  perform set_config('role', 'postgres', true);
+  insert into vouchers (code, kind, value, max_uses) values ('VIP-E2E', 'amount', 1, 1);
+  perform set_config('role', 'authenticated', true);
+  b := gen_random_uuid();
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c2)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 1, 'options', '[]'::jsonb)))));
+  perform set_config('role', 'postgres', true);
+  update bills set room_fee_share = 100 where id = b;
+  perform set_config('role', 'authenticated', true);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b, 'voucher_code', 'VIP-E2E',
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', public.money(100 + v_price - 50))), 'pay_later', 0)));
+  assert (select discount_kind = 'vip' and vip_time_off = 50 and vip_fnb_off = 0 from bills where id = b), 'own rates: 50% off time, nothing off food';
+  assert (select uses from vouchers where code = 'VIP-E2E') = 0 and not exists (select 1 from voucher_uses where bill_id = b), 'losing voucher not used up';
+
+  -- 5. VIP off: a normal bill again. The customer pages see the crown.
+  perform owner_set_vip(c2, false);
+  assert (select not vip and vip_time_pct is null from customers where id = c2), 'VIP off clears own rates';
+  assert bill_vip_off(b) ->> 'vip' = 'false', 'no VIP, no discount';
+  perform set_config('role', 'postgres', true);
+  select code into k1 from customers where id = c;
+  select code into k2 from customers where id = c2;
+  perform set_config('role', 'anon', true);
+  assert (customer_bill4('01079990051', k1)->'vip'->>'fnb_pct')::numeric = 20, format('customer bill shows VIP rates: %s', customer_bill4('01079990051', k1)->'vip');
+  assert (customer_menus2('01079990051', k1, null)->'vip'->>'time_pct')::numeric = 10, 'customer menu shows VIP';
+  assert jsonb_typeof(coalesce(customer_bill4('01079990052', k2)->'vip', 'null')) = 'null', 'non-VIP shows no crown';
+  perform set_config('role', 'postgres', true);
+  raise notice 'vip tests: all passed';
+end $vip$;
+
 rollback;

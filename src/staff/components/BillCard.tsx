@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Bill } from "@/lib/types";
-import { Button, Card, Field, Input, Pill, Segmented, Sheet, cx } from "@/components/ui";
+import { Button, Card, Field, Input, Pill, Segmented, Sheet, VipCrown, cx } from "@/components/ui";
 import { billItemsTotal, billRoomAmount, customerById, itemsOf, openBillOfCustomer, ordersOfBill, placeById } from "../derive";
 import { dispatch } from "../store";
 import { useNow, useSnap } from "../hooks";
 import { printBill } from "../receipts";
 import { OrderPad } from "./OrderPad";
+import { billVipOff } from "../reducer";
 import { CheckoutSheet } from "./CheckoutSheet";
 import { CustomerPicker } from "./CustomerPicker";
 import { ItemCancelSheet, ItemEditSheet } from "./ItemSheets";
@@ -43,18 +44,21 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   const isBooker = sess?.booker_customer_id === bill.customer_id;
   const takeaway = isTakeaway(cust);
   const title = whoLabel(cust, t("bl.takeaway"));
+  // What VIP would take off at checkout now (before any bigger discount wins instead).
+  const vipNow = billVipOff(snap, bill, room.amount);
 
   return (
     <Card className="p-3 grid gap-3" data-bill={bill.id}>
       <div className="flex items-start justify-between gap-2">
         <div className="grid min-w-0">
           <span className="font-semibold truncate">
-            {takeaway ? <Pill tone="accent" data-takeaway>{t("bl.takeaway")}</Pill> : null} {takeaway ? cust?.name || "" : title} {isBooker ? <Pill tone="accent">{t("ss.booker")}</Pill> : null}
+            {takeaway ? <Pill tone="accent" data-takeaway>{t("bl.takeaway")}</Pill> : null} {takeaway ? cust?.name || "" : title} <VipCrown c={cust} /> {isBooker ? <Pill tone="accent">{t("ss.booker")}</Pill> : null}
           </span>
           {!takeaway ? <span className="num text-xs text-muted">{cust?.phone}{cust?.code ? ` · ${cust.code}` : ""}</span> : null}
         </div>
         <div className="text-end">
           <div className="num font-bold text-lg">{money(items + room.amount)}</div>
+          {vipNow && vipNow.total > 0 ? <div className="num text-xs font-semibold text-warn" data-vip-estimate>{t("vip.tag")} −{money(vipNow.total)}</div> : null}
           {!compact ? <div className="text-xs text-muted">{place ? n(place) : t("common.counter")}</div> : null}
         </div>
       </div>
