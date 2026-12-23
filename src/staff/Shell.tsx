@@ -32,8 +32,9 @@ import { Reports } from "./owner/Reports";
 import { ExpensesAdmin } from "./owner/ExpensesAdmin";
 import { VouchersAdmin } from "./owner/VouchersAdmin";
 import { Guide } from "./Guide";
+import { QrCodesView } from "./views/QrCodes";
 
-type Tab = "board" | "orders" | "kitchen" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "custommenus" | "stations" | "vouchers" | "events" | "settings" | "team" | "pay" | "expenses" | "reports" | "guide";
+type Tab = "board" | "orders" | "kitchen" | "bills" | "bookings" | "customers" | "day" | "inventory" | "menu" | "custommenus" | "stations" | "vouchers" | "events" | "settings" | "team" | "pay" | "expenses" | "reports" | "qr" | "guide";
 const OWNER_TABS: Tab[] = ["menu", "custommenus", "stations", "vouchers", "events", "settings", "team", "pay", "expenses", "reports"];
 
 export function Shell() {
@@ -113,7 +114,7 @@ export function Shell() {
           { id: "expenses", label: t("ex.nav") },
           { id: "reports", label: t("s.nav.reports") },
         ] as { id: Tab; label: string }[])
-      : []),
+      : ([{ id: "qr", label: t("s.nav.qr") }] as { id: Tab; label: string }[])),
     { id: "guide", label: t("s.nav.guide") },
   ];
   const active = !isOwner && OWNER_TABS.includes(tab) ? "board" : tab;
@@ -176,6 +177,7 @@ export function Shell() {
         {active === "vouchers" && <VouchersAdmin />}
         {active === "expenses" && <ExpensesAdmin />}
         {active === "reports" && <Reports />}
+        {active === "qr" && <QrCodesView />}
         {active === "guide" && <Guide />}
       </main>
     </div>
@@ -400,6 +402,7 @@ function TabIcon({ id }: { id: Tab }) {
     team: "M4 5h16v14H4zM9 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5.5 17a3.5 3.5 0 0 1 7 0M14 9h4M14 13h3",
     pay: "M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 10h2M19 14h2",
     reports: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+    qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2zM7 7h.01M17 7h.01M7 17h.01",
     guide: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01",
   };
   return (

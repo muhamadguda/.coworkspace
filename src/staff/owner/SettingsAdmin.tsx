@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { placeCard, printQrCards, wifiCard, type QrCard } from "@/lib/qrPrint";
+import { placeCard, printQrCards } from "@/lib/qrPrint";
+import { PrintQrs } from "../views/QrCodes";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, rpc, supabase } from "@/lib/supabase";
 import type { BundlePlan, HappyHour, Mode, Place, Settings } from "@/lib/types";
@@ -424,38 +425,6 @@ function RoomPrices() {
             ))}
           </tbody>
         </table>
-      </div>
-    </Card>
-  );
-}
-
-/** One-off QR prints: the general menu, booking, events, Wi-Fi and InstaPay. Each prints on its own page. */
-function PrintQrs() {
-  const { t, lang } = useI18n();
-  const snap = useSnap();
-  const st = snap.settings;
-  const o = customerOrigin();
-  const items: { key: string; label: string; hint: string; card: QrCard | null }[] = [
-    { key: "menu", label: t("qr.menu"), hint: "/menu", card: { value: `${o}/menu`, titleAr: "المنيو", titleEn: "Menu", ctaAr: "امسح واطلب", ctaEn: "Scan to order" } },
-    { key: "book", label: t("qr.book"), hint: "/menu?tab=book", card: { value: `${o}/menu?tab=book`, titleAr: "احجز مساحة", titleEn: "Book a space", ctaAr: "امسح واحجز", ctaEn: "Scan to book" } },
-    { key: "events", label: t("qr.events"), hint: "/events", card: { value: `${o}/events`, titleAr: "الإيفنتات", titleEn: "Events", ctaAr: "امسح واحجز مكانك", ctaEn: "Scan to save your seat" } },
-    { key: "wifi", label: t("wifi.title"), hint: st.wifi_ssid || t("qr.setFirst"), card: st.wifi_ssid ? wifiCard(st.wifi_ssid, st.wifi_password ?? "") : null },
-    { key: "instapay", label: t("pay.title"), hint: st.instapay_link || t("qr.setFirst"), card: st.instapay_link ? { value: st.instapay_link, titleAr: "ادفع بإنستاباي", titleEn: "Pay with InstaPay", ctaAr: "امسح وحوّل", ctaEn: "Scan to pay" } : null },
-  ];
-  return (
-    <Card className="p-4 grid gap-3">
-      <SectionTitle>{t("qr.title")}</SectionTitle>
-      <p className="text-sm text-muted">{t("qr.hint")}</p>
-      <div className="divide-y-2 divide-line">
-        {items.map((x) => (
-          <div key={x.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span className="grid min-w-0">
-              <span className="font-semibold">{x.label}</span>
-              <span className="text-xs text-muted truncate" dir="ltr">{x.hint}</span>
-            </span>
-            <Button size="sm" disabled={!x.card} onClick={() => x.card && printQrCards([x.card], lang)}>{t("qr.print")}</Button>
-          </div>
-        ))}
       </div>
     </Card>
   );
