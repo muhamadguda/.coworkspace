@@ -23,10 +23,10 @@ export const TOPICS = {
 export type Topic = keyof typeof TOPICS;
 
 /** The request body for POST /v1beta/decisions. Keys name the answers; the model sees only instructions and criteria. */
-export function decisionRequest(model: string, text: string) {
+export function decisionRequest(model: string, text: string, context = "") {
   return {
     model,
-    input: `A customer's message to Dot, the ordering assistant of a café and coworking space in Egypt. It may be in Egyptian Arabic, English or both, and may come from speech-to-text.\nMessage: "${text.replace(/"/g, "'").slice(0, 300)}"`,
+    input: `A customer's message to Dot, the ordering assistant of a café and coworking space in Egypt. It may be in Egyptian Arabic, English or both, and may come from speech-to-text.\n${context.slice(0, 900)}Message: "${text.replace(/"/g, "'").slice(0, 300)}"`,
     questions: {
       topic: {
         type: "choice",
@@ -117,14 +117,14 @@ export function routeAnswer(d: Decision, raw: string, c: RouteCtx): VoiceDraft |
 export const decisionCost = (tokens: number) => Math.round(tokens * 0.1) / 1_000_000;
 
 /** One Decision call, at most 2.5 s. Falls back from Decision 2 to Decision 1 if Google doesn't serve 2 on this key. Null on any failure. */
-export async function decide(key: string, model: string, text: string): Promise<{ decision: Decision; model: string } | null> {
+export async function decide(key: string, model: string, text: string, context = ""): Promise<{ decision: Decision; model: string } | null> {
   const models = model === "gemini-decision-1" ? [model] : [model, "gemini-decision-1"];
   for (const m of models) {
     try {
       const res = await fetch("https://generativelanguage.googleapis.com/v1beta/decisions", {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify(decisionRequest(m, text)),
+        body: JSON.stringify(decisionRequest(m, text, context)),
         signal: AbortSignal.timeout(2500),
       });
       if (res.status === 404) continue; // model not served here: try the older one

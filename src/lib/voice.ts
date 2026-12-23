@@ -20,6 +20,10 @@ const PRICES: Record<string, { text: number; audio: number; out: number }> = {
   "gemini-2.5-flash-lite": { text: 0.1, audio: 0.3, out: 0.4 },
   "gemini-3-flash-preview": { text: 0.5, audio: 1, out: 3 },
   "gemini-2.5-flash": { text: 0.3, audio: 1, out: 2.5 },
+  // Assumed like their siblings until Google lists them; Gemma is free-only.
+  "gemini-3.5-flash-lite": { text: 0.25, audio: 0.5, out: 1.5 },
+  "gemini-3.8-flash": { text: 0.5, audio: 1, out: 3 },
+  "gemma-4-26b-a4b-it": { text: 0, audio: 0, out: 0 },
 };
 
 export type GeminiUsage = {
