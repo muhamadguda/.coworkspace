@@ -267,7 +267,7 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
       if (s.orders.some((o) => o.id === p.order_id)) return s;
       const bill = s.bills.find((b) => b.id === p.bill_id);
       if (!bill) return s;
-      const order: Order = { id: p.order_id, customer_id: bill.customer_id, place_id: bill.place_id, bill_id: bill.id, source: "staff", status: "accepted", note: p.note ?? "", created_at: at, accepted_at: at, served_at: null, cancel_reason: null };
+      const order: Order = { id: p.order_id, customer_id: bill.customer_id, place_id: bill.place_id, bill_id: bill.id, source: "staff", status: "accepted", note: p.note ?? "", created_at: at, accepted_at: at, served_at: null, cancel_reason: null, created_by: op.by ?? null, accepted_by: op.by ?? null };
       return { ...s, orders: [...s.orders, order], order_items: [...s.order_items, ...buildOrderItems(s, p.order_id, p.items ?? [])] };
     }
     case "accept_order": {
@@ -280,14 +280,14 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
         bill = newBill(p.bill_id, o.customer_id, o.place_id, sess?.id ?? null, at);
         bills = [...bills, bill];
       }
-      return { ...s, bills, orders: patch(s.orders, o.id, () => ({ status: "accepted" as const, bill_id: bill!.id, accepted_at: at })) };
+      return { ...s, bills, orders: patch(s.orders, o.id, () => ({ status: "accepted" as const, bill_id: bill!.id, accepted_at: at, accepted_by: op.by ?? null })) };
     }
     case "reject_order":
-      return { ...s, orders: s.orders.map((o) => (o.id === p.order_id && o.status === "new" ? { ...o, status: "rejected" as const, cancel_reason: p.reason ?? "" } : o)) };
+      return { ...s, orders: s.orders.map((o) => (o.id === p.order_id && o.status === "new" ? { ...o, status: "rejected" as const, cancel_reason: p.reason ?? "", cancelled_by: op.by ?? null } : o)) };
     case "serve_order":
-      return { ...s, orders: s.orders.map((o) => (o.id === p.order_id && o.status === "accepted" ? { ...o, status: "served" as const, served_at: at } : o)) };
+      return { ...s, orders: s.orders.map((o) => (o.id === p.order_id && o.status === "accepted" ? { ...o, status: "served" as const, served_at: at, served_by: op.by ?? null } : o)) };
     case "cancel_order":
-      return { ...s, customer_bundles: voidBundles(s, s.order_items.filter((i) => i.order_id === p.order_id).map((i) => i.id)), orders: s.orders.map((o) => (o.id === p.order_id && (o.status === "accepted" || o.status === "served") ? { ...o, status: "cancelled" as const, cancel_reason: p.reason, cancelled_at: at } : o)) };
+      return { ...s, customer_bundles: voidBundles(s, s.order_items.filter((i) => i.order_id === p.order_id).map((i) => i.id)), orders: s.orders.map((o) => (o.id === p.order_id && (o.status === "accepted" || o.status === "served") ? { ...o, status: "cancelled" as const, cancel_reason: p.reason, cancelled_at: at, cancelled_by: op.by ?? null } : o)) };
     case "move_bill": {
       const sess = p.place_id ? s.sessions.find((x) => x.place_id === p.place_id && x.status === "active") : undefined;
       return { ...s, bills: patch(s.bills, p.bill_id, () => ({ place_id: p.place_id ?? null, session_id: sess?.id ?? null })) };
@@ -339,7 +339,7 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
           ? [...s.cash_outs, { id: `refund:${op.id}`, business_day: day, amount: refund, reason: "Refund", created_at: at }]
           : s.cash_outs,
         bills: patch(s.bills, bill.id, () => ({
-          status: "closed" as const, closed_at: at, business_day: day, items_total: items, subtotal: tot.subtotal,
+          status: "closed" as const, closed_at: at, closed_by: op.by ?? null, business_day: day, items_total: items, subtotal: tot.subtotal,
           discount_kind: vipOn ? "vip" : tot.discountAmount > 0 ? p.discount_kind : null,
           discount_value: vipOn ? null : tot.discountAmount > 0 ? Number(p.discount_value) : null,
           discount_amount: tot.discountAmount, discount_reason: vipOn ? "VIP" : tot.discountAmount > 0 ? p.discount_reason : null, total: tot.total, pay_later: payLater,
@@ -360,7 +360,7 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
       };
     }
     case "booking_decide":
-      return { ...s, bookings: patch(s.bookings, p.booking_id, () => ({ status: p.status })) };
+      return { ...s, bookings: patch(s.bookings, p.booking_id, () => ({ status: p.status, decided_by: op.by ?? null })) };
     case "booking_create":
       if (s.bookings.some((b) => b.id === p.id)) return s;
       return {

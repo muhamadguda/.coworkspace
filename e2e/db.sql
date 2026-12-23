@@ -16,24 +16,24 @@ begin
 
   -- Bundle sold on a bill, used when the room ends.
   insert into bundle_plans (id, name_ar, name_en, hours, price, valid_days) values (plan, 'باقة', '10h pack', 10, 1000, 30);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01099998888')));
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', bund, 'plan_id', plan, 'customer_id', cust, 'bill_id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01099998888')));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', bund, 'plan_id', plan, 'customer_id', cust, 'bill_id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
   bill := (r->>'bill_id')::uuid;
   assert (select sum(oi2.unit_price) from order_items oi2 join orders o on o.id = oi2.order_id where o.bill_id = bill) = 1000, 'bundle line on bill';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'at', now() - interval '2 hours', 'payload', jsonb_build_object('id', sess, 'place_id', room, 'customer_id', cust, 'bill_id', bill, 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object('session_id', sess, 'billed_minutes', 120, 'room_fee', 0, 'split_mode', 'booker',
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'at', now() - interval '2 hours', 'payload', jsonb_build_object('id', sess, 'place_id', room, 'customer_id', cust, 'bill_id', bill, 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object('session_id', sess, 'billed_minutes', 120, 'room_fee', 0, 'split_mode', 'booker',
     'shares', jsonb_build_array(jsonb_build_object('bill_id', bill, 'amount', 0)),
     'bundle', jsonb_build_object('bundle_id', bund, 'minutes', 120, 'amount', (select rate * 2 from session_segments where session_id = sess)))));
   assert (select minutes_used from customer_bundles where id = bund) = 120, 'bundle minutes used';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', (select order_item_id from customer_bundles where id = bund), 'qty', 0, 'reason', 'x')));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', (select order_item_id from customer_bundles where id = bund), 'qty', 0, 'reason', 'x')));
     ok := false;
   exception when others then ok := sqlerrm = 'bundle_in_use'; end;
   assert ok, 'a used bundle cannot be voided';
 
   -- Bundle worth more than the room is refused.
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object('session_id', gen_random_uuid())));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object('session_id', gen_random_uuid())));
     ok := false;
   exception when others then ok := true; end;
   assert ok, 'ending an unknown session fails';
@@ -41,25 +41,25 @@ begin
   -- Stock.
   select id into item from menu_items where active and options = '[]'::jsonb order by sort limit 1;
   update menu_items set track_stock = true, stock_qty = 0, low_stock_at = 2 where id = item;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', item, 'reason', 'restock', 'qty', 3)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', ord, 'items', jsonb_build_array(jsonb_build_object('id', oi, 'menu_item_id', item, 'qty', 3, 'options', '[]'::jsonb)))));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', item, 'reason', 'restock', 'qty', 3)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', ord, 'items', jsonb_build_array(jsonb_build_object('id', oi, 'menu_item_id', item, 'qty', 3, 'options', '[]'::jsonb)))));
   assert (select stock_qty = 0 and not available from menu_items where id = item), 'sold out at zero';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', oi, 'qty', 1, 'reason', 'wrong')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', oi, 'qty', 1, 'reason', 'wrong')));
   assert (select stock_qty = 2 and available from menu_items where id = item), 'back on after a return';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', ord, 'reason', 'test')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', ord, 'reason', 'test')));
   assert (select stock_qty from menu_items where id = item) = 3, 'cancel returns stock';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', item, 'reason', 'count', 'qty', 10)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', item, 'reason', 'count', 'qty', 10)));
   assert (select stock_qty from menu_items where id = item) = 10, 'count sets stock';
 
   -- Idempotent ops: the same op id twice changes nothing the second time.
   r := jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', item, 'reason', 'restock', 'qty', 5));
-  perform staff_op9(r);
-  perform staff_op9(r);
+  perform staff_op10(r);
+  perform staff_op10(r);
   assert (select stock_qty from menu_items where id = item) = 15, 'retried op applied once';
 
   -- Loyalty: every visit earns a reward when set to 1.
   update settings set loyalty_every = 1, loyalty_reward_minutes = 60 where id = 1;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill, 'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', 1000)), 'pay_later', 0)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill, 'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', 1000)), 'pay_later', 0)));
   assert (select status from bills where id = bill) = 'closed', 'bill closed';
   assert (select count(*) from customer_bundles where customer_id = cust and source = 'loyalty') = 1, 'loyalty reward issued';
 
@@ -71,37 +71,37 @@ begin
   -- Shared area: one timer per person, up to the seats.
   insert into places (id, kind, name_ar, name_en, capacity) values (area, 'area', 'مساحة', 'Area e2e', 1);
   insert into room_modes (id, name_ar, name_en, hourly_rate, place_scope) values (amode, 'كرسي', 'Seat', 30, 'area');
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01099990001')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01099990002')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01099990001')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01099990002')));
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
     ok := false;
   exception when others then ok := sqlerrm = 'mode_not_here'; end;
   assert ok, 'a room mode (PlayStation...) is refused in a shared area';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c1, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c1, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
     ok := false;
   exception when others then ok := sqlerrm = 'area_full'; end;
   assert ok, 'a full shared area refuses another person';
   update places set capacity = 2 where id = area;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
   assert (select count(*) from room_sessions where place_id = area and status = 'active') = 2, 'two people, two timers, one area';
   update places set capacity = 5 where id = area;
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', area, 'customer_id', c2, 'bill_id', gen_random_uuid(), 'mode_id', amode, 'kind', 'open', 'segment_id', gen_random_uuid())));
     ok := false;
   exception when others then ok := sqlstate = '23505' or sqlerrm = 'customer_in_other_room'; end;
   assert ok, 'one person cannot run two timers in the same area';
 
   -- Server re-checks room fees: a right fee is recorded quietly, a wrong one is flagged.
   update settings set min_session_minutes = 60, billing_step_minutes = 15 where id = 1;
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object(
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object(
     'session_id', (select id from room_sessions where place_id = area and booker_customer_id = c1 and status = 'active'),
     'billed_minutes', 60, 'room_fee', 30, 'split_mode', 'booker',
     'shares', jsonb_build_array(jsonb_build_object('bill_id', (select id from bills where customer_id = c1 and status = 'open'), 'amount', 30)))));
   assert (select abs(diff) < 1 from fee_checks f join room_sessions s on s.id = f.session_id where s.booker_customer_id = c1 and s.place_id = area), 'correct fee passes the check';
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object(
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object(
     'session_id', (select id from room_sessions where place_id = area and booker_customer_id = c2 and status = 'active'),
     'billed_minutes', 60, 'room_fee', 1, 'split_mode', 'booker',
     'shares', jsonb_build_array(jsonb_build_object('bill_id', (select id from bills where customer_id = c2 and status = 'open'), 'amount', 1)))));
@@ -125,7 +125,7 @@ begin
   r := customer_call_staff2(tok, 'water', null);
   call := (r->>'id')::uuid;
   assert (customer_call_staff2(tok, 'water', null)->>'duplicate')::boolean, 'pressing again does not ring twice';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'handle_call', 'payload', jsonb_build_object('call_id', call)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'handle_call', 'payload', jsonb_build_object('call_id', call)));
   assert (select handled_at is not null from staff_calls where id = call), 'call handled';
   assert jsonb_array_length(staff_snapshot2()->'staff_calls') >= 1, 'calls in the snapshot';
 
@@ -141,7 +141,7 @@ begin
   exception when others then ok := sqlerrm = 'event_full'; end;
   assert ok, 'a full event refuses';
   assert (select offers_opt_in from customers where phone = '01099990003'), 'sign-up opted in to offers';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_offers', 'payload', jsonb_build_object('customer_id', (select id from customers where phone = '01099990003'), 'on', false)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_offers', 'payload', jsonb_build_object('customer_id', (select id from customers where phone = '01099990003'), 'on', false)));
   assert not (select offers_opt_in from customers where phone = '01099990003'), 'counter can opt a customer out';
   assert exists (select 1 from jsonb_array_elements(public_catalog2()->'events') x where x->>'id' = ev::text), 'event on the public catalog';
   perform customer_events_watch('{"endpoint":"https://push.example.com/e2e","keys":{"p256dh":"k","auth":"a"}}'::jsonb, 'en', true);
@@ -171,12 +171,12 @@ begin
   exception when insufficient_privilege then ok := true; end;
   assert ok, 'anon cannot send pushes';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'handle_call', 'payload', '{}'::jsonb));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'handle_call', 'payload', '{}'::jsonb));
     ok := false;
   exception when others then ok := true; end;
   assert ok, 'anon cannot handle calls';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'payload', '{}'::jsonb));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'payload', '{}'::jsonb));
     ok := false;
   exception when others then ok := true; end;
   assert ok, 'anon staff_op refused';
@@ -233,7 +233,7 @@ begin
   r := customer_place_order2(ord, null, '01055550001', mcode, '', jsonb_build_array(jsonb_build_object('menu_item_id', hid, 'qty', 2)), 'desk 3', true);
   assert (select customer_id = acct and ordered_by = (m->>'customer_id')::uuid and note like '%Sara%desk 3' from orders where id = ord), 'order on the station account';
   assert exists (select 1 from bills where customer_id = acct and status = 'open' and place_id is null and session_id is null), 'station bill open, no room';
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord)));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord)));
   assert (r->>'bill_id')::uuid = (select id from bills where customer_id = acct and status = 'open'), 'accepted onto the station bill';
   assert (owner_stations_menus()->'stations'->0->>'open_bill')::numeric > 0, 'owner sees the open tab';
 
@@ -361,29 +361,29 @@ begin
   perform set_config('role', 'authenticated', true);
   select id into room from places p where kind = 'room' and active and not exists (select 1 from room_sessions s where s.place_id = p.id and s.status = 'active') order by sort limit 1;
   select id into mode from room_modes where active and place_scope in ('all', 'room') order by sort limit 1;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', a, 'phone', '01077770001')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', b, 'phone', '01077770002')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01077770003')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', a, 'phone', '01077770001')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', b, 'phone', '01077770002')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01077770003')));
 
   -- A books a running room; the bill (and the booking) goes to B, who has no bill.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', sess, 'place_id', room, 'customer_id', a, 'bill_id', ba, 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', sess, 'place_id', room, 'customer_id', a, 'bill_id', ba, 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
   assert (select customer_id from bills where id = ba) = b, 'bill changed hands';
   assert (select booker_customer_id from room_sessions where id = sess) = b, 'booker follows the bill';
   assert (select session_id from bills where id = ba) = sess, 'bill stays in the room';
 
   -- C has a counter bill; moving C's bill to B merges it into B's room bill.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bc, 'customer_id', c)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bc, 'customer_id', b)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bc, 'customer_id', c)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bc, 'customer_id', b)));
   assert not exists (select 1 from bills where id = bc), 'merged bill is gone';
   assert (select count(*) from bills where customer_id = b and status = 'open') = 1, 'one open bill for B';
 
   -- A (no longer the booker) opens a new bill; it merges into B's room bill.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bb, 'customer_id', a)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bb, 'customer_id', b)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bb, 'customer_id', a)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', bb, 'customer_id', b)));
   assert (select count(*) from bills where customer_id = b and status = 'open') = 1, 'non-booker merges fine';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', ba, 'customer_id', b)));
     ok := false;
   exception when others then ok := sqlerrm = 'same_customer'; end;
   assert ok, 'same customer refused';
@@ -525,14 +525,14 @@ begin
   insert into vouchers (code, kind, value, max_uses) values ('HALF-E2E', 'percent', 50, 1);
   assert (staff_check_voucher('half-e2e')->>'kind') = 'percent', 'voucher lookup ignores case';
   perform customer_place_order2(ord, null, '01099990001', (select code from customers where phone = '01099990001'), '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord, 'bill_id', bid)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord, 'bill_id', bid)));
   select bill_id into bid from orders where id = ord;
   -- Earlier blocks may leave price rules in place; pay half of what the server says the bill is.
   perform set_config('role', 'postgres', true);
   sub := public.money(bill_items_total(bid) + (select room_fee_share from bills where id = bid));
   half := public.money(sub / 2);
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object(
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object(
     'bill_id', bid, 'voucher_code', 'HALF-E2E', 'pay_later', 0,
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', sub - half)))));
   assert (select discount_amount from bills where id = bid) = half and (select status from bills where id = bid) = 'closed', 'voucher took half off';
@@ -549,12 +549,12 @@ begin
   insert into recipe_lines (menu_item_id, ingredient_id, qty) values (pub, ing, 4);
   assert (select available from menu_items where id = pub), 'enough beans: still on';
   perform customer_place_order2(ord2, null, '01099990002', (select code from customers where phone = '01099990002'), '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 2)), '', false);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord2, 'bill_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord2, 'bill_id', gen_random_uuid())));
   assert (select qty from ingredients where id = ing) = 2, 'sale took the recipe off';
   assert not (select available from menu_items where id = pub), 'item sold out when beans cannot cover one more';
   perform staff_ingredient_adjust(ing, 'restock', 10, '');
   assert (select available from menu_items where id = pub), 'restock brought it back';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', ord2, 'reason', 'e2e')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', ord2, 'reason', 'e2e')));
   assert (select qty from ingredients where id = ing) = 20, 'cancel gave the beans back';
   delete from recipe_lines where ingredient_id = ing;
 
@@ -562,7 +562,7 @@ begin
   st := owner_create_station('Statement desk');
   m := owner_add_member('station', (st->>'id')::uuid, '01099990003', 'Mona');
   perform customer_place_order2(ord3, null, '01099990003', m->>'code', '', jsonb_build_array(jsonb_build_object('menu_item_id', pub, 'qty', 1)), '', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord3, 'bill_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', ord3, 'bill_id', gen_random_uuid())));
   r := owner_station_statement((st->>'id')::uuid, current_date);
   assert jsonb_array_length(r->'lines') = 1, format('statement has the line: %s / order %s', r, (select to_jsonb(o) from orders o where id = ord3));
   assert r->'lines'->0->>'who' = (select coalesce(nullif(name, ''), phone) from customers where id = (m->>'customer_id')::uuid), format('statement names the member: %s', r->'lines');
@@ -628,53 +628,53 @@ begin
   -- The old counter entry points are closed to the apps.
   assert not has_function_privilege('authenticated', 'public.staff_op8(jsonb)', 'execute'), 'staff_op8 locked';
   assert not has_function_privilege('anon', 'public.staff_op5(jsonb)', 'execute'), 'staff_op5 locked';
-  assert not has_function_privilege('anon', 'public.staff_op9(jsonb)', 'execute'), 'anon cannot use staff_op9';
-  assert has_function_privilege('authenticated', 'public.staff_op9(jsonb)', 'execute'), 'staff use staff_op9';
+  assert not has_function_privilege('anon', 'public.staff_op10(jsonb)', 'execute'), 'anon cannot use staff_op10';
+  assert has_function_privilege('authenticated', 'public.staff_op10(jsonb)', 'execute'), 'staff use staff_op10';
 
   perform set_config('role', 'authenticated', true);
 
   -- Queued by someone else, or too old: refused.
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'by', gen_random_uuid(), 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'by', gen_random_uuid(), 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
     ok := false;
   exception when others then ok := sqlerrm = 'op_other_user'; end;
   assert ok, 'another user''s queued op is refused';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'by', uid, 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'by', uid, 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
   -- Over 12 hours old: applied now (never dated back), not refused. See the money tests.
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'at', now() - interval '13 hours', 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'at', now() - interval '13 hours', 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
   assert (r->>'ok')::boolean, 'op over 12 hours old is applied now';
 
   -- Owner override: wrong passwords are counted and stop after 8.
   for i in 1..8 loop
-    r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'override', jsonb_build_object('phone', '01000000001', 'password', 'wrong' || i), 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
+    r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'override', jsonb_build_object('phone', '01000000001', 'password', 'wrong' || i), 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
     assert r->>'error' = 'bad_owner_credentials', format('wrong owner password refused: %s', r);
   end loop;
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'override', jsonb_build_object('phone', '01000000001', 'password', 'e2e-pass-123'), 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'set_item_available', 'override', jsonb_build_object('phone', '01000000001', 'password', 'e2e-pass-123'), 'payload', jsonb_build_object('menu_item_id', pub, 'available', true)));
   assert r->>'error' = 'too_many_attempts', format('override locked after 8 wrong tries: %s', r);
 
   -- A running room's booker can't be started in, or added to, another room.
   select id into rm1 from places p where kind = 'room' and active and not exists (select 1 from room_sessions s where s.place_id = p.id and s.status = 'active') order by sort limit 1;
   select id into rm2 from places p where kind = 'room' and active and id <> rm1 and not exists (select 1 from room_sessions s where s.place_id = p.id and s.status = 'active') order by sort limit 1;
   select id into mode from room_modes where active and place_scope in ('all', 'room') order by sort limit 1;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', a, 'phone', '01044440002')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', b, 'phone', '01044440003')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'at', now() - interval '1 hour', 'payload', jsonb_build_object('id', s1, 'place_id', rm1, 'customer_id', a, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', a, 'phone', '01044440002')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', b, 'phone', '01044440003')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'at', now() - interval '1 hour', 'payload', jsonb_build_object('id', s1, 'place_id', rm1, 'customer_id', a, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
   if rm2 is not null then
     begin
-      perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', rm2, 'customer_id', a, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+      perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', rm2, 'customer_id', a, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
       ok := false;
     exception when others then ok := sqlerrm = 'customer_in_other_room'; end;
     assert ok, 'booker cannot start a second room';
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s2, 'place_id', rm2, 'customer_id', b, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s2, 'place_id', rm2, 'customer_id', b, 'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid())));
     begin
-      perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'add_member', 'payload', jsonb_build_object('session_id', s2, 'customer_id', a, 'bill_id', gen_random_uuid())));
+      perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'add_member', 'payload', jsonb_build_object('session_id', s2, 'customer_id', a, 'bill_id', gen_random_uuid())));
       ok := false;
     exception when others then ok := sqlerrm = 'customer_in_other_room'; end;
     assert ok, 'booker cannot be added to another room';
   end if;
 
   -- Ending a room 30 minutes in the past still works but is logged for the owner.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'at', now() - interval '30 minutes', 'payload', jsonb_build_object('session_id', s1, 'billed_minutes', 30, 'room_fee', 0, 'split_mode', 'booker',
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'at', now() - interval '30 minutes', 'payload', jsonb_build_object('session_id', s1, 'billed_minutes', 30, 'room_fee', 0, 'split_mode', 'booker',
     'shares', jsonb_build_array(jsonb_build_object('bill_id', (select id from bills where session_id = s1 and status = 'open'), 'amount', 0)))));
   perform set_config('role', 'postgres', true);
   assert exists (select 1 from audit_log where action = 'late_op' and details->>'type' = 'end_session'), 'late room end logged';
@@ -686,9 +686,9 @@ begin
     values (d, 0, now() - interval '20 hours', uid, now() - interval '1 hour', uid)
     on conflict (business_day) do update set closed_at = coalesce(cash_days.closed_at, now());
     perform set_config('role', 'authenticated', true);
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cc, 'phone', '01044440004')));
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', cc)));
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'at', now() - interval '11 hours', 'payload', jsonb_build_object('bill_id', bill, 'pay_later', 0, 'payments', '[]'::jsonb)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cc, 'phone', '01044440004')));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', cc)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'at', now() - interval '11 hours', 'payload', jsonb_build_object('bill_id', bill, 'pay_later', 0, 'payments', '[]'::jsonb)));
     perform set_config('role', 'postgres', true);
     assert (select business_day from bills where id = bill) = business_day(now()), 'closed day stays closed';
   end if;
@@ -774,10 +774,10 @@ begin
 
   -- Sold on a bill: archived, the bill line keeps pointing at it.
   insert into bundle_plans (id, name_ar, name_en, hours, price, valid_days) values (plan, 'باقة', 'Delete test pack', 1, 1, 30);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01044440001')));
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', gen_random_uuid(), 'plan_id', plan, 'customer_id', cust, 'bill_id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01044440001')));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', gen_random_uuid(), 'plan_id', plan, 'customer_id', cust, 'bill_id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
   bill := (r->>'bill_id')::uuid;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(), 'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', b, 'qty', 1, 'options', '[]'::jsonb)))));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(), 'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', b, 'qty', 1, 'options', '[]'::jsonb)))));
   r := delete_menu_item(b);
   assert r->>'mode' = 'archived', format('sold item is archived: %s', r);
   assert (select archived_at is not null and not active and not available and not track_stock from menu_items where id = b), 'archived item is hidden and not counted';
@@ -791,7 +791,7 @@ begin
   exception when check_violation then ok := true; end;
   assert ok, 'an archived item cannot be shown again';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(), 'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', b, 'qty', 1, 'options', '[]'::jsonb)))));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(), 'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', b, 'qty', 1, 'options', '[]'::jsonb)))));
     ok := false;
   exception when others then ok := true; end;
   assert ok, 'an archived item cannot be ordered';
@@ -799,7 +799,7 @@ begin
   -- Stock-counted only, never sold: also archived, so the stock log keeps it.
   insert into menu_items (category_id, name_ar, name_en, price) values (cat, 'مخزن', 'Counted only', 5) returning id into a;
   update menu_items set track_stock = true where id = a;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', a, 'reason', 'restock', 'qty', 3)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'stock_adjust', 'payload', jsonb_build_object('menu_item_id', a, 'reason', 'restock', 'qty', 3)));
   r := delete_menu_item(a);
   assert r->>'mode' = 'archived', format('stock-logged item is archived: %s', r);
 
@@ -837,13 +837,13 @@ begin
   assert jsonb_array_length(r->'items') = 1 and r->'items'->0->>'id' = pub::text and (r->'items'->0->>'price')::numeric = 3, format('only their item at their price: %s', r);
 
   -- Plain customer: regular menu.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', walkin, 'phone', '01066660009')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', walkin, 'phone', '01066660009')));
   r := staff_menus_for(walkin, null);
   assert not (r->>'exclusive')::boolean and jsonb_array_length(r->'items') = 0, format('plain customer gets the regular menu: %s', r);
 
   -- Counter takeaway bill: the staff order charges the custom price, other items the regular one.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', mona)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', ord,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', mona)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', ord,
     'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', pub, 'qty', 2, 'options', '[]'::jsonb, 'unit_price', 999),
                                jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', other, 'qty', 1, 'options', '[]'::jsonb, 'unit_price', 0)))));
   assert (select unit_price from order_items where order_id = ord and menu_item_id = pub) = 3, 'counter order pays the custom price, not what the device sent';
@@ -888,31 +888,31 @@ begin
     and not exists (select 1 from custom_menu_items ci where ci.menu_item_id = m.id) order by m.sort limit 1;
 
   -- 1. Pay, reopen, add one more: only the new item is due, the first payment stays where it was.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01077770001')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', cust)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(),
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01077770001')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', cust)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(),
     'items', jsonb_build_array(jsonb_build_object('id', oi, 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', v_price)), 'pay_later', 0)));
   perform owner_reopen_bill(bill, 'forgot an item');
   assert (select sum(amount) from payments where bill_id = bill and voided_at is null) = v_price, 'reopen keeps the payment';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(),
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(),
     'items', jsonb_build_array(jsonb_build_object('id', oi2, 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
       'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', v_price * 2)), 'pay_later', 0)));
     ok := false;
   exception when others then ok := sqlerrm like 'payment_mismatch%'; end;
   assert ok, 'the full amount again is refused: it was paid already';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill,
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', v_price)), 'pay_later', 0)));
   assert (select status from bills where id = bill) = 'closed' and (select total from bills where id = bill) = v_price * 2, 'closed again at the new total';
   assert (select total from bills where id = bill) = (select sum(amount) from payments where bill_id = bill and voided_at is null), 'nothing owed';
 
   -- Reopen, remove an item: the excess goes back from the drawer.
   perform owner_reopen_bill(bill, 'item never came');
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', oi2, 'qty', 0, 'reason', 'never came')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', oi2, 'qty', 0, 'reason', 'never came')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill, 'payments', '[]'::jsonb, 'pay_later', 0)));
   assert (select status from bills where id = bill) = 'closed', 'closed with a refund';
   assert exists (select 1 from cash_outs where reason like 'Refund%' and amount = v_price), 'refund logged as a cash out';
 
@@ -921,22 +921,22 @@ begin
   d := public.business_day(now());
   delete from cash_outs where business_day >= d; update payments set business_day = d - 7 where business_day >= d; delete from cash_days where business_day >= d;
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'at', now() - interval '2 minutes', 'payload', jsonb_build_object('opening_float', 100)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'at', now() - interval '2 minutes', 'payload', jsonb_build_object('opening_float', 100)));
   -- (one transaction here, so now() never moves: the close is dated a minute back)
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'close_day', 'at', now() - interval '1 minute', 'payload', jsonb_build_object('business_day', d, 'counted', 100)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'close_day', 'at', now() - interval '1 minute', 'payload', jsonb_build_object('business_day', d, 'counted', 100)));
   perform set_config('role', 'postgres', true);
   assert public.business_day(now()) = d + 1, 'after an early close, now is the next business day';
   -- (90 seconds back is between the open and the close; an hour back could cross the 5 AM rollover)
   assert public.business_day(now() - interval '90 seconds') = d, 'before the close it is still the closed day';
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cash_out', 'payload', jsonb_build_object('id', co, 'amount', 5, 'reason', 'ice')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cash_out', 'payload', jsonb_build_object('id', co, 'amount', 5, 'reason', 'ice')));
   assert (select business_day from cash_outs where id = co) = d + 1, 'cash after the close lands in the next day';
   assert (select expected_cash from cash_days where business_day = d) = 100, format('the closed day keeps its count: %s', (select expected_cash from cash_days where business_day = d));
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'payload', jsonb_build_object('opening_float', 100)));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_day', 'payload', jsonb_build_object('opening_float', 100)));
   assert (r->>'business_day')::date = d + 1 and exists (select 1 from cash_days where business_day = d + 1 and closed_at is null), 'the next day starts';
 
   -- 4. Queued offline 13 hours ago: applied now, not thrown away.
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cash_out', 'at', now() - interval '13 hours', 'payload', jsonb_build_object('id', co2, 'amount', 7, 'reason', 'old')));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cash_out', 'at', now() - interval '13 hours', 'payload', jsonb_build_object('id', co2, 'amount', 7, 'reason', 'old')));
   assert (select created_at from cash_outs where id = co2) > now() - interval '1 minute', 'old offline work is applied now';
   perform set_config('role', 'postgres', true);
   assert exists (select 1 from audit_log where action = 'late_op' and details->>'type' = 'cash_out' and (details->>'applied_now')::boolean), 'and logged as late';
@@ -954,37 +954,37 @@ begin
   select id into room from places p where kind = 'room' and active and not exists (select 1 from room_sessions s where s.place_id = p.id and s.status = 'active')
     and not exists (select 1 from bookings b where b.place_id = p.id and b.status in ('confirmed', 'started')) order by sort limit 1;
   select id into mode from room_modes where active and place_scope <> 'area' order by sort limit 1;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01078880001')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01078880002')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01078880001')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01078880002')));
 
   -- Walk-in fixed session until +2h: no booking at +1h, fine at +3h.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s1, 'place_id', room, 'customer_id', c1,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s1, 'place_id', room, 'customer_id', c1,
     'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'fixed', 'planned_end', now() + interval '2 hours', 'segment_id', gen_random_uuid())));
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k1, 'customer_id', c2, 'place_id', room,
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k1, 'customer_id', c2, 'place_id', room,
       'mode_id', mode, 'starts_at', now() + interval '1 hour', 'duration_minutes', 60)));
     ok := false;
   exception when others then ok := sqlerrm = 'slot_taken'; end;
   assert ok, 'no booking over a running walk-in room';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k2, 'customer_id', c2, 'place_id', room,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k2, 'customer_id', c2, 'place_id', room,
     'mode_id', mode, 'starts_at', now() + interval '3 hours', 'duration_minutes', 60)));
   assert (select status from bookings where id = k2) = 'confirmed', 'after the planned end is free';
 
   -- A cancelled booking can't start the room.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object('session_id', s1, 'billed_minutes', 60, 'room_fee', 0,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'end_session', 'payload', jsonb_build_object('session_id', s1, 'billed_minutes', 60, 'room_fee', 0,
     'split_mode', 'booker', 'shares', '[]'::jsonb)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_decide', 'payload', jsonb_build_object('booking_id', k2, 'status', 'cancelled')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_decide', 'payload', jsonb_build_object('booking_id', k2, 'status', 'cancelled')));
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', room, 'customer_id', c2,
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', gen_random_uuid(), 'place_id', room, 'customer_id', c2,
       'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid(), 'booking_id', k2)));
     ok := false;
   exception when others then ok := sqlerrm = 'booking_not_startable'; end;
   assert ok, 'a cancelled booking cannot start the room';
 
   -- A started booking still holds its slot while the room runs.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k3, 'customer_id', c2, 'place_id', room,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_create', 'payload', jsonb_build_object('id', k3, 'customer_id', c2, 'place_id', room,
     'mode_id', mode, 'starts_at', now(), 'duration_minutes', 120)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s2, 'place_id', room, 'customer_id', c2,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'start_session', 'payload', jsonb_build_object('id', s2, 'place_id', room, 'customer_id', c2,
     'bill_id', gen_random_uuid(), 'mode_id', mode, 'kind', 'open', 'segment_id', gen_random_uuid(), 'booking_id', k3)));
   assert (select status from bookings where id = k3) = 'started', 'booking started';
   perform set_config('role', 'postgres', true);
@@ -1005,11 +1005,11 @@ begin
     and not exists (select 1 from custom_menu_items ci where ci.menu_item_id = mi.id) order by mi.sort limit 1;
 
   -- 10. Second counter's offline bill joins the first; its order lands on the real bill.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990001')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b2, 'customer_id', c1)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990001')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b2, 'customer_id', c1)));
   assert (r->>'merged')::boolean and (r->>'bill_id')::uuid = b1, format('second bill joins the first: %s', r);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b2, 'order_id', o1,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b2, 'order_id', o1,
     'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
   assert (select bill_id from orders where id = o1) = b1, 'order on the second device''s bill lands on the real one';
 
@@ -1018,9 +1018,9 @@ begin
   insert into custom_menu_items (menu_id, menu_item_id, price) values (menu, item, 2);
   m := owner_add_member('menu', menu, '01079990002', 'Mover');
   select id into mona from customers where phone = '01079990002';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', b1, 'customer_id', mona)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', b1, 'customer_id', mona)));
   assert (select unit_price from order_items where order_id = o1) = 2, 'moved bill takes the new customer''s price';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', b1, 'customer_id', c1)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', b1, 'customer_id', c1)));
   assert (select unit_price from order_items where order_id = o1) = v_price, 'and back to the regular price';
 
   -- 12. A customer order with a sold-out item is not accepted.
@@ -1030,7 +1030,7 @@ begin
   update menu_items set available = false where id = item;
   perform set_config('role', 'authenticated', true);
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', oq)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', oq)));
     ok := false;
   exception when others then ok := sqlerrm = 'order_item_sold_out'; end;
   assert ok, 'sold-out order not accepted';
@@ -1040,10 +1040,10 @@ begin
 
   -- 8. Checked out at a table a moment ago: no new bill from its QR code.
   select id, qr_token into tbl, tok from places where kind = 'table' and active limit 1;
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01079990003')));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01079990003')));
   code := r->>'code';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bt, 'customer_id', c2, 'place_id', tbl)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bt, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bt, 'customer_id', c2, 'place_id', tbl)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bt, 'payments', '[]'::jsonb, 'pay_later', 0)));
   perform set_config('role', 'anon', true);
   perform set_config('request.jwt.claims', '{"role":"anon"}', true);
   begin
@@ -1100,28 +1100,28 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform set_config('role', 'authenticated', true);
   select mi.id into item from menu_items mi where mi.active and mi.available and mi.options = '[]'::jsonb order by mi.sort limit 1;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990011')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990011')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
     'items', jsonb_build_array(jsonb_build_object('id', i1, 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb), jsonb_build_object('id', i2, 'menu_item_id', item, 'qty', 2, 'options', '[]'::jsonb)))));
 
   -- No reason, no cancel: neither for one item nor for the order.
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', i1, 'qty', 0, 'reason', ' ')));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', i1, 'qty', 0, 'reason', ' ')));
     ok := false;
   exception when others then ok := sqlerrm = 'reason_required'; end;
   assert ok, 'item cancel needs a reason';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', o1)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', o1)));
     ok := false;
   exception when others then ok := sqlerrm = 'reason_required'; end;
   assert ok, 'order cancel needs a reason';
 
   -- One item first, then the rest of the order; the order cancel replayed (offline resend) changes nothing.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', i1, 'qty', 0, 'reason', 'extra')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_item', 'payload', jsonb_build_object('item_id', i1, 'qty', 0, 'reason', 'extra')));
   cop := jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', o1, 'reason', 'wrong'));
-  perform staff_op9(cop);
-  r := staff_op9(cop);
+  perform staff_op10(cop);
+  r := staff_op10(cop);
   assert coalesce((r->>'duplicate')::boolean, false), format('replayed cancel is a no-op: %s', r);
   assert (select cancelled_at from orders where id = o1) is not null, 'order cancel keeps its time';
 
@@ -1143,26 +1143,26 @@ begin
   perform set_config('role', 'authenticated', true);
   select id, options->0->>'id', options->0->'choices'->0->>'id', options->0->'choices'->1->>'id' into tea, grp, ch1, ch2
     from menu_items where active and available and jsonb_array_length(options) > 0 and jsonb_array_length(options->0->'choices') > 1 order by sort limit 1;
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990021')));
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990021')));
   code := r->>'code';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
     'items', jsonb_build_array(jsonb_build_object('id', i1, 'menu_item_id', tea, 'qty', 3, 'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch1)))))));
 
   -- 1 of 3: the line keeps 2, a removed line of 1 holds the reason; a replay does nothing more.
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', '')));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', '')));
     ok := false;
   exception when others then ok := sqlerrm = 'reason_required'; end;
   assert ok, 'partial cancel needs a reason';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 4, 'reason', 'x')));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 4, 'reason', 'x')));
     ok := false;
   exception when others then ok := sqlerrm = 'bad_qty'; end;
   assert ok, 'cannot cancel more than the line has';
   op := jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', 'extra', 'void_id', v1));
-  perform staff_op9(op);
-  r := staff_op9(op);
+  perform staff_op10(op);
+  r := staff_op10(op);
   assert coalesce((r->>'duplicate')::boolean, false), 'replayed partial cancel is a no-op';
   assert (select qty from order_items where id = i1) = 2 and (select voided_at from order_items where id = i1) is null, 'line keeps the rest';
   assert (select qty from order_items where id = v1 and voided_at is not null and void_reason = 'extra' and menu_item_id = tea
@@ -1170,11 +1170,11 @@ begin
   assert exists (select 1 from jsonb_array_elements(staff_cancellations(null, null)->'rows') x where x->>'item_id' = v1::text and (x->>'qty')::int = 1), 'listed in cancellations';
 
   -- Choices change until served, by staff and by the customer; never to a choice not on the menu.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
     'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch2)))));
   assert (select options->0->>'choice_id' from order_items where id = i1) = ch2, 'staff changed the choice';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
       'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', 'nope')))));
     ok := false;
   exception when others then ok := sqlerrm = 'bad_option'; end;
@@ -1192,9 +1192,9 @@ begin
 
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'serve_order', 'payload', jsonb_build_object('order_id', o1)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'serve_order', 'payload', jsonb_build_object('order_id', o1)));
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'edit_options', 'payload', jsonb_build_object('item_id', i1,
       'options', jsonb_build_array(jsonb_build_object('group_id', grp, 'choice_id', ch2)))));
     ok := false;
   exception when others then ok := sqlerrm = 'order_already_served'; end;
@@ -1214,32 +1214,32 @@ begin
   select id into tea from menu_items where active and available and options = '[]'::jsonb and not track_stock order by sort limit 1;
 
   op := jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', b1, 'customer_id', c1, 'label', '  Ahmed, black car  '));
-  r := staff_op9(op);
+  r := staff_op10(op);
   assert (r->>'bill_id')::uuid = b1, 'takeaway bill opened';
   assert (select phone = 'takeaway-' || left(replace(c1::text, '-', ''), 12) and name = 'Ahmed, black car' and is_account and code ~ '^[0-9]{6}$'
           from customers where id = c1), 'hidden customer row with the label';
   assert (select status = 'open' and place_id is null and session_id is null from bills where id = b1), 'open counter bill, no room';
-  r := staff_op9(op);
+  r := staff_op10(op);
   assert coalesce((r->>'duplicate')::boolean, false) and (select count(*) from bills where customer_id = c1) = 1, 'replayed open is a no-op';
 
   -- Two at once, one without a label.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', b2, 'customer_id', c2)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', b2, 'customer_id', c2)));
   assert (select name = '' from customers where id = c2) and (select status from bills where id = b2) = 'open', 'second takeaway, no label';
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', gen_random_uuid())));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', gen_random_uuid())));
     ok := false;
   exception when others then ok := sqlerrm = 'bad_op'; end;
   assert ok, 'takeaway needs its ids';
 
   -- Items, a partial cancel, then pay.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b1, 'order_id', o1,
     'items', jsonb_build_array(jsonb_build_object('id', i1, 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', 'changed mind', 'void_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', i1, 'qty', 1, 'reason', 'changed mind', 'void_id', gen_random_uuid())));
   assert exists (select 1 from jsonb_array_elements(staff_cancellations(null, null)->'rows') x where x->>'bill_id' = b1::text and x->>'phone' like 'takeaway-%'), 'takeaway cancel listed';
   tot := (select sum(qty * unit_price) from order_items oi join orders o on o.id = oi.order_id where o.bill_id = b1 and oi.voided_at is null);
   assert tot > 0, 'one item left on the bill';
   assert exists (select 1 from jsonb_array_elements(staff_snapshot2()->'customers') x where x->>'id' = c1::text), 'takeaway customer in the snapshot while open';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b1,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b1,
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', tot)), 'pay_later', 0)));
   assert (select status = 'closed' and total = tot from bills where id = b1), 'takeaway paid and closed';
   assert (owner_report(current_date - 1, current_date + 1)->'takeaway'->>'count')::int >= 1, 'takeaway in the owner report';
@@ -1271,41 +1271,41 @@ begin
   perform set_config('role', 'authenticated', true);
   select id into tea from menu_items where active and available and options = '[]'::jsonb and not track_stock order by sort limit 1;
   select id into tbl from places p where kind = 'table' and active and not exists (select 1 from bills b where b.place_id = p.id and b.status = 'open') order by sort limit 1;
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', tb, 'customer_id', tc, 'label', 'Nour')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', tb, 'order_id', gen_random_uuid(),
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', tb, 'customer_id', tc, 'label', 'Nour')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', tb, 'order_id', gen_random_uuid(),
     'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill', 'payload', jsonb_build_object('bill_id', tb, 'place_id', tbl)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill', 'payload', jsonb_build_object('bill_id', tb, 'place_id', tbl)));
   assert (select place_id from bills where id = tb) = tbl, 'takeaway moved to a table';
   tot := (select sum(qty * unit_price) from order_items oi join orders o on o.id = oi.order_id where o.bill_id = tb and oi.voided_at is null);
 
   -- All on pay later, as the owner: refused.
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb, 'payments', '[]'::jsonb, 'pay_later', tot)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb, 'payments', '[]'::jsonb, 'pay_later', tot)));
     ok := false;
   exception when others then ok := sqlerrm = 'no_phone_pay_later'; end;
   assert ok, 'takeaway at a table cannot go on pay later, even for the owner';
   -- Part now, part later: refused, and nothing was paid or closed.
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb,
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb,
       'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', tot / 2)), 'pay_later', tot - tot / 2)));
     ok := false;
   exception when others then ok := sqlerrm = 'no_phone_pay_later'; end;
   assert ok and (select status from bills where id = tb) = 'open' and not exists (select 1 from payments where bill_id = tb), 'partial pay later refused, nothing kept';
 
   -- A customer's bill can't be handed to the takeaway.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', rc, 'phone', '01079990031')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', rb, 'customer_id', rc)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', rc, 'phone', '01079990031')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', rb, 'customer_id', rc)));
   begin
-    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', rb, 'customer_id', tc)));
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', rb, 'customer_id', tc)));
     ok := false;
   exception when others then ok := sqlerrm = 'takeaway_target'; end;
   assert ok, 'no moving a customer bill onto a takeaway';
 
   -- Give it a phone first: it becomes that customer's bill, and pay later works as usual.
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', rb, 'payments', '[]'::jsonb, 'pay_later', 0)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', tb, 'customer_id', rc)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', rb, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', tb, 'customer_id', rc)));
   assert (select customer_id from bills where id = tb) = rc, 'takeaway handed to a customer with a phone';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb, 'payments', '[]'::jsonb, 'pay_later', tot)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', tb, 'payments', '[]'::jsonb, 'pay_later', tot)));
   assert (select pay_later = tot and status = 'closed' from bills where id = tb), 'pay later lands on the customer bill';
 
   -- And at the table level: no path can write a debt onto a takeaway row.
@@ -1333,9 +1333,9 @@ begin
   select id, price into tea, v_price from menu_items where active and available and options = '[]'::jsonb and not track_stock and price > 5 order by sort limit 1;
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01079990051')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01079990052')));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', tb, 'customer_id', tc, 'label', 'VIP?')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c, 'phone', '01079990051')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01079990052')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_takeaway', 'payload', jsonb_build_object('id', tb, 'customer_id', tc, 'label', 'VIP?')));
 
   -- Only the owner sets VIP, never on a takeaway or station account, and percents stay 0..100.
   perform set_config('request.jwt.claims', json_build_object('sub', sid, 'role', 'authenticated')::text, true);
@@ -1356,19 +1356,19 @@ begin
   -- 1. Staff checkout of a VIP bill: 10% off time, 20% off food & drinks, an hour pack gets nothing, no cap, no reason.
   perform set_config('request.jwt.claims', json_build_object('sub', sid, 'role', 'authenticated')::text, true);
   b := gen_random_uuid();
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
     'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 3, 'options', '[]'::jsonb)))));
   perform set_config('role', 'postgres', true);
   insert into bundle_plans (id, name_ar, name_en, hours, price, valid_days) values (pack, 'باقة', 'VIP pack', 5, 400, 30);
   update bills set room_fee_share = 205 where id = b;
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', gen_random_uuid(), 'plan_id', pack, 'customer_id', c, 'bill_id', b, 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'sell_bundle', 'payload', jsonb_build_object('id', gen_random_uuid(), 'plan_id', pack, 'customer_id', c, 'bill_id', b, 'order_id', gen_random_uuid(), 'item_id', gen_random_uuid())));
   r := bill_vip_off(b);
   fnb := public.money(3 * v_price * 0.2);
   assert (r->>'time')::numeric = 20.5 and (r->>'fnb')::numeric = fnb, format('vip off: %s', r);
   due := public.money(205 + 3 * v_price + 400 - 20.5 - fnb);
-  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', due)), 'pay_later', 0)));
   assert (r->>'vip')::boolean and (r->>'total')::numeric = due, format('vip checkout: %s', r);
   assert (select discount_kind = 'vip' and discount_value is null and discount_amount = public.money(20.5 + fnb) and vip_time_off = 20.5 and vip_fnb_off = fnb and discount_reason = 'VIP' and total = due
@@ -1379,23 +1379,23 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform owner_reopen_bill(b, 'check vip');
   assert (select vip_time_off = 0 and vip_fnb_off = 0 and discount_kind is null from bills where id = b), 'reopen clears VIP lines';
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b, 'payments', '[]'::jsonb, 'pay_later', 0)));
   assert (select discount_kind = 'vip' and total = due from bills where id = b), 'closed again with VIP';
 
   -- 3. A bigger typed discount wins (no stacking); a smaller one loses to VIP and needs no reason.
   b := gen_random_uuid();
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
     'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
     'discount_kind', 'percent', 'discount_value', 50, 'discount_reason', 'birthday',
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', public.money(2 * v_price * 0.5))), 'pay_later', 0)));
   assert (select discount_kind = 'percent' and discount_amount = public.money(2 * v_price * 0.5) and vip_fnb_off = 0 from bills where id = b), 'bigger typed discount wins alone';
   b := gen_random_uuid();
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
     'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 2, 'options', '[]'::jsonb)))));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b,
     'discount_kind', 'amount', 'discount_value', 1, 'discount_reason', '',
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', public.money(2 * v_price - public.money(2 * v_price * 0.2)))), 'pay_later', 0)));
   assert (select discount_kind = 'vip' and discount_amount = public.money(2 * v_price * 0.2) from bills where id = b), 'VIP beats a smaller typed discount';
@@ -1405,13 +1405,13 @@ begin
   insert into vouchers (code, kind, value, max_uses) values ('VIP-E2E', 'amount', 1, 1);
   perform set_config('role', 'authenticated', true);
   b := gen_random_uuid();
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c2)));
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b, 'customer_id', c2)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b, 'order_id', gen_random_uuid(),
     'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', tea, 'qty', 1, 'options', '[]'::jsonb)))));
   perform set_config('role', 'postgres', true);
   update bills set room_fee_share = 100 where id = b;
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b, 'voucher_code', 'VIP-E2E',
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', b, 'voucher_code', 'VIP-E2E',
     'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', public.money(100 + v_price - 50))), 'pay_later', 0)));
   assert (select discount_kind = 'vip' and vip_time_off = 50 and vip_fnb_off = 0 from bills where id = b), 'own rates: 50% off time, nothing off food';
   assert (select uses from vouchers where code = 'VIP-E2E') = 0 and not exists (select 1 from voucher_uses where bill_id = b), 'losing voucher not used up';
@@ -1642,7 +1642,7 @@ begin
   select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform set_config('role', 'authenticated', true);
-  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01078880102')));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01078880102')));
   perform set_config('role', 'postgres', true);
   at := (d + time '15:00') at time zone 'Africa/Cairo';
   insert into bookings (id, customer_id, place_id, mode_id, starts_at, duration_minutes, status, source) values (k1, c1, room, mode, at, 120, 'confirmed', 'staff');
@@ -1717,8 +1717,8 @@ begin
   begin
     perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '29 minutes', 'type', 'cash_out', 'payload', jsonb_build_object('id', gen_random_uuid(), 'amount', 5, 'reason', 'x')));
     ok := false;
-  exception when others then ok := sqlerrm = 'till_handoff_pending'; end;
-  assert ok, 'no money moves while the handoff waits';
+  exception when others then ok := sqlerrm = 'shift_locked'; end;
+  assert ok, 'after handing off, the giver''s shift is over';
 
   perform set_config('request.jwt.claims', json_build_object('sub', third, 'role', 'authenticated')::text, true);
   begin
@@ -1916,5 +1916,151 @@ begin
   perform set_config('role', 'postgres', true);
   raise notice 'day report tests: all passed';
 end $dayrep$;
+
+
+-- Shift lock: while a till is open, only its person (or an owner) changes things. Everyone else may serve,
+-- answer a call and dismiss an alert. Every change carries the name of whoever made it.
+do $lock$
+declare owner uuid; ana uuid; bo uuid; t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid();
+  cust uuid := gen_random_uuid(); bill uuid := gen_random_uuid(); ord uuid := gen_random_uuid(); ord2 uuid := gen_random_uuid(); oi uuid := gen_random_uuid();
+  item uuid; ing uuid; room uuid; mode uuid; k uuid := gen_random_uuid(); late_op uuid := gen_random_uuid(); r jsonb; ok boolean;
+begin
+  perform set_config('role', 'postgres', true);
+  delete from tills;
+  select user_id into owner from staff_profiles where role = 'owner' and active limit 1;
+  ana := public.create_auth_user('01000000071', 'ana-pass-123');
+  bo := public.create_auth_user('01000000072', 'bo-pass-123');
+  insert into staff_profiles (user_id, phone, name, role) values (ana, '01000000071', 'Ana', 'staff'), (bo, '01000000072', 'Bo', 'staff');
+  select id into item from menu_items where active and available and not coalesce(track_stock, false) order by sort limit 1;
+  insert into ingredients (name, qty) values ('Lock milk', 10) returning id into ing;
+  select id into room from places where kind = 'room' and active order by sort limit 1;
+  select id into mode from room_modes where active order by sort limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner, 'role', 'authenticated')::text, true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', cust, 'phone', '01000000079')));
+  insert into bookings (id, customer_id, place_id, mode_id, starts_at, duration_minutes, status, source)
+    values (k, cust, room, mode, date_trunc('hour', now()) + interval '40 days', 60, 'pending', 'customer');
+
+  -- Ana opens her till and starts a bill.
+  perform set_config('request.jwt.claims', json_build_object('sub', ana, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '30 minutes', 'type', 'till_open', 'payload', jsonb_build_object('id', t1, 'cash', 100)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '29 minutes', 'type', 'open_bill', 'payload', jsonb_build_object('id', bill, 'customer_id', cust)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '28 minutes', 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', ord,
+    'items', jsonb_build_array(jsonb_build_object('id', oi, 'menu_item_id', item, 'qty', 3, 'options', '[]'::jsonb)))));
+
+  -- Bo, signed in on Ana's shift: no orders, cancels, discounts, checkouts, bookings or stock.
+  perform set_config('request.jwt.claims', json_build_object('sub', bo, 'role', 'authenticated')::text, true);
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', gen_random_uuid(),
+      'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
+    ok := false;
+  exception when others then ok := sqlerrm = 'shift_locked'; end;
+  assert ok, 'another staff can''t add to an order on someone else''s shift';
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', ord, 'reason', 'x')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'shift_locked'; end;
+  assert ok, 'or cancel one';
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill, 'discount_kind', 'percent', 'discount_value', 50,
+      'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', 1)), 'pay_later', 0)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'shift_locked'; end;
+  assert ok, 'or close the bill with a discount';
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'booking_decide', 'payload', jsonb_build_object('booking_id', k, 'status', 'confirmed')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'shift_locked'; end;
+  assert ok, 'or accept a booking';
+  begin
+    perform staff_ingredient_adjust(ing, 'waste', 1, '');
+    ok := false;
+  exception when others then ok := sqlerrm = 'shift_locked'; end;
+  assert ok, 'or change stock';
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'cancel_order', 'payload', jsonb_build_object('order_id', ord, 'reason', 'x')));
+    ok := false;
+  exception when insufficient_privilege then ok := true; end;
+  assert ok, 'the older entry point that skipped these checks is closed';
+  -- Serving a ready order is fine, and it's stamped with Bo.
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '20 minutes', 'type', 'serve_order', 'payload', jsonb_build_object('order_id', ord)));
+
+  -- The owner keeps full access on anyone's shift.
+  perform set_config('request.jwt.claims', json_build_object('sub', owner, 'role', 'authenticated')::text, true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '19 minutes', 'type', 'booking_decide', 'payload', jsonb_build_object('booking_id', k, 'status', 'confirmed')));
+
+  -- Ana works her shift: a second order, a cancelled item, then the bill closes with a discount.
+  perform set_config('request.jwt.claims', json_build_object('sub', ana, 'role', 'authenticated')::text, true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '18 minutes', 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', bill, 'order_id', ord2,
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '17 minutes', 'type', 'cancel_part', 'payload', jsonb_build_object('item_id', oi, 'qty', 1, 'void_id', gen_random_uuid(), 'reason', 'spilled')));
+  perform set_config('role', 'postgres', true);
+  r := jsonb_build_object('due', public.bill_items_total(bill));
+  update settings set staff_discount_max_percent = 100, staff_discount_max_amount = 1000 where id = 1;
+  perform set_config('role', 'authenticated', true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '16 minutes', 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bill, 'discount_kind', 'amount', 'discount_value', 1, 'discount_reason', 'regular',
+    'payments', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'method', 'cash', 'amount', (r->>'due')::numeric - 1)), 'pay_later', 0)));
+
+  perform set_config('role', 'postgres', true);
+  assert (select created_by = ana and accepted_by = ana and served_by = bo from orders where id = ord), 'the order shows who took it and who served it';
+  assert (select created_by = ana from orders where id = ord2), 'each order keeps who took it';
+  assert (select voided_by = ana from order_items where order_id = ord and voided_at is not null), 'the cancelled item shows who cancelled it';
+  assert (select opened_by = ana and closed_by = ana and discount_by = ana from bills where id = bill), 'the bill shows who opened, discounted and closed it';
+  assert (select bool_and(created_by = ana) from payments where bill_id = bill), 'the payment shows who took it';
+  assert (select decided_by = owner from bookings where id = k), 'the booking shows who accepted it';
+  assert (select count(*) from staff_actions where bill_id = bill and actor = ana and till_id = t1) >= 4, 'Ana''s changes are logged on her till';
+  assert exists (select 1 from staff_actions where order_id = ord and type = 'serve_order' and actor = bo), 'Bo serving is logged';
+  assert (select details->>'discount' from staff_actions where bill_id = bill and type = 'checkout')::numeric = 1, 'the checkout log keeps the discount';
+  assert not exists (select 1 from staff_actions where actor = bo and type <> 'serve_order'), 'nothing Bo was refused is logged as done';
+
+  -- Ana hands the till to Bo. Ana's shift is over; Bo takes no money until he confirms.
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', ana, 'role', 'authenticated')::text, true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '10 minutes', 'type', 'till_handoff', 'payload', jsonb_build_object('till_id', t1, 'cash', 100, 'to', bo)));
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '9 minutes', 'type', 'set_item_available', 'payload', jsonb_build_object('menu_item_id', item, 'available', false)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'shift_locked'; end;
+  assert ok, 'after handing off, Ana can''t change things';
+  perform set_config('request.jwt.claims', json_build_object('sub', bo, 'role', 'authenticated')::text, true);
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '9 minutes', 'type', 'cash_out', 'payload', jsonb_build_object('id', gen_random_uuid(), 'amount', 1, 'reason', 'x')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'till_handoff_pending'; end;
+  assert ok, 'Bo takes no money before confirming';
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '8 minutes', 'type', 'till_receive', 'payload', jsonb_build_object('id', t2, 'from_till', t1, 'cash', 100)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '7 minutes', 'type', 'set_item_available', 'payload', jsonb_build_object('menu_item_id', item, 'available', true)));
+  perform set_config('role', 'postgres', true);
+  assert exists (select 1 from staff_actions where actor = bo and type = 'set_item_available' and till_id = t2), 'now it''s Bo''s shift';
+  perform set_config('role', 'authenticated', true);
+
+  -- Ana's work queued offline during her own shift still goes through after the handoff.
+  perform set_config('request.jwt.claims', json_build_object('sub', ana, 'role', 'authenticated')::text, true);
+  perform staff_op10(jsonb_build_object('id', late_op, 'at', now() - interval '15 minutes', 'type', 'set_item_available', 'payload', jsonb_build_object('menu_item_id', item, 'available', true)));
+  perform set_config('role', 'postgres', true);
+  assert (select till_id = t1 and actor = ana from staff_actions where op_id = late_op), 'offline work counts on the shift it was done on';
+
+  -- The owner reopening the bill is stamped and logged.
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', owner, 'role', 'authenticated')::text, true);
+  perform owner_reopen_bill(bill, 'wrong total');
+  perform set_config('role', 'postgres', true);
+  assert (select reopened_by = owner and status = 'open' from bills where id = bill), 'the reopen shows who did it';
+  assert exists (select 1 from staff_actions where bill_id = bill and type = 'reopen_bill' and actor = owner), 'the reopen is in the log';
+
+  -- The day report carries the names.
+  perform set_config('role', 'authenticated', true);
+  r := owner_day_detail((select business_day from tills where id = t1));
+  perform set_config('role', 'postgres', true);
+  assert exists (select 1 from jsonb_array_elements(r->'bills') x where (x->>'id')::uuid = bill and jsonb_array_length(x->'history') >= 4), 'the day report shows the bill''s history';
+  assert exists (select 1 from jsonb_array_elements(r->'bills') x, jsonb_array_elements(x->'items') i where (x->>'id')::uuid = bill and (i->>'served_by')::uuid = bo), 'and who served each order';
+  -- Staff can't read the log itself.
+  perform set_config('request.jwt.claims', json_build_object('sub', bo, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  assert (select count(*) from staff_actions) = 0, 'staff can''t read the log';
+  perform set_config('role', 'postgres', true);
+  delete from tills;
+  raise notice 'shift lock and name stamp tests: all passed';
+end $lock$;
 
 rollback;

@@ -54,7 +54,27 @@ export function tillStats(s: Snapshot, t: Till, now: Date): TillTotals {
 export const countItems = (s: Snapshot): MenuItem[] => s.items.filter((i) => i.active && i.count_at_handoff).sort((a, b) => a.sort - b.sort);
 
 export const nameOf = (s: Snapshot, uid: string | null | undefined) =>
-  (uid && ((s.team ?? []).find((m) => m.user_id === uid)?.name ?? s.staff.find((m) => m.user_id === uid)?.name)) || "";
+  (uid && (s.names?.[uid] ?? (s.team ?? []).find((m) => m.user_id === uid)?.name ?? s.staff.find((m) => m.user_id === uid)?.name)) || "";
+
+/** Changes anyone signed in may make on someone else's shift. Mirrors public.shift_free_op(). */
+export const SHIFT_FREE_OPS = ["serve_order", "handle_call", "ack_session_alert", "till_open", "till_handoff", "till_receive"];
+
+/**
+ * Whose shift a change at `at` belongs to, when it isn't mine: the till open then (or open now, when `at`
+ * falls in a gap), or my own till already handed over. Null when I may act. Owners may always act.
+ * Mirrors public.shift_lock_owner().
+ */
+export function shiftLockOwner(s: Snapshot, at: Date | string = new Date()): string | null {
+  if (s.me.role === "owner") return null;
+  const me = s.me.user_id;
+  const x = typeof at === "string" ? ms(at) : at.getTime();
+  const list = tillsOf(s);
+  const t =
+    list.filter((t) => ms(t.opened_at) <= x && (!t.closed_at || x < ms(t.closed_at))).sort((a, b) => b.opened_at.localeCompare(a.opened_at))[0] ??
+    list.find((t) => !t.closed_at);
+  if (t) return t.opened_by === me ? null : t.opened_by;
+  return list.some((t) => t.closed_at && !t.received_at && t.opened_by === me && ms(t.closed_at) <= x) ? me : null;
+}
 
 /** Who may confirm a handoff: the person it was handed to, anyone when it went to the owner (but not the giver), and the owner. */
 export function canReceive(s: Snapshot, t: Till): boolean {

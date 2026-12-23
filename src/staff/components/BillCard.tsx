@@ -6,7 +6,7 @@ import type { Bill } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, Segmented, Sheet, VipCrown, cx } from "@/components/ui";
 import { billItemsTotal, billRoomAmount, customerById, itemsOf, openBillOfCustomer, ordersOfBill, placeById } from "../derive";
 import { dispatch } from "../store";
-import { useNow, useSnap } from "../hooks";
+import { useNow, useSnap, useWho } from "../hooks";
 import { printBill } from "../receipts";
 import { OrderPad } from "./OrderPad";
 import { billVipOff } from "../reducer";
@@ -34,8 +34,9 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
   // Every cancelled item once, in its own list: items of cancelled orders (the order's reason) and items
   // removed one by one (their own reason). A struck-out copy inside each order read as a double cancel.
   const cancelled = orders
-    .flatMap((o) => itemsOf(snap, o.id).flatMap((i) => (i.voided_at ? [{ i, reason: i.void_reason ?? "", at: i.voided_at }] : o.status === "cancelled" ? [{ i, reason: o.cancel_reason ?? "", at: o.cancelled_at ?? o.created_at }] : [])))
+    .flatMap((o) => itemsOf(snap, o.id).flatMap((i) => (i.voided_at ? [{ i, reason: i.void_reason ?? "", at: i.voided_at, by: i.voided_by }] : o.status === "cancelled" ? [{ i, reason: o.cancel_reason ?? "", at: o.cancelled_at ?? o.created_at, by: o.cancelled_by }] : [])))
     .sort((a, b) => b.at.localeCompare(a.at));
+  const who = useWho();
   const liveItems = (orderId: string) => itemsOf(snap, orderId).filter((i) => !i.voided_at);
   const cancellingItems = cancelling ? liveItems(cancelling) : [];
   const items = billItemsTotal(snap, bill.id);
@@ -91,8 +92,14 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
                     </span>
                   </div>
                 ))}
-                <div className="flex items-center gap-2 text-xs text-muted">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                   <span>{time(o.created_at)}</span>
+                  {o.status !== "new" ? (
+                    <span data-stamps>
+                      {o.source === "staff" ? t("who.took", { name: who(o.created_by ?? o.accepted_by) }) : t("who.accepted", { name: who(o.accepted_by) })}
+                      {o.status === "served" ? ` · ${t("who.served", { name: who(o.served_by) })}` : ""}
+                    </span>
+                  ) : null}
                   {o.status === "accepted" ? (
                     <button type="button" className="font-semibold text-free underline" onClick={() => dispatch("serve_order", { order_id: o.id })}>{t("o.serve")}</button>
                   ) : null}
@@ -112,11 +119,11 @@ export function BillCard({ bill, compact }: { bill: Bill; compact?: boolean }) {
         <details className="text-sm" data-cancelled-list>
           <summary className="cursor-pointer text-xs font-semibold text-muted">{t("bl.cancelled", { n: cancelled.length })}</summary>
           <ul className="grid gap-1 mt-1.5">
-            {cancelled.map(({ i, reason: why, at }) => (
+            {cancelled.map(({ i, reason: why, at, by }) => (
               <li key={i.id} className="flex justify-between gap-2 text-muted">
                 <span className="min-w-0">
                   <span className="line-through"><span className="num">{i.qty}×</span> {lang === "ar" ? i.name_ar : i.name_en}</span>
-                  <span> · {why || "—"} · <span className="num">{time(at)}</span></span>
+                  <span> · {why || "—"} · <span className="num">{time(at)}</span> · {t("who.cancelled", { name: who(by) })}</span>
                 </span>
                 <span className="num line-through shrink-0">{money(i.qty * i.unit_price)}</span>
               </li>

@@ -161,7 +161,7 @@ test("cancel 1 of 3 teas with a reason, then change the sugar before serving", a
   const item = crypto.randomUUID();
   const tea = sql(`select id from menu_items where name_en = 'Tea'`);
   const [grp, first, second] = sql(`select options->0->>'id' || '|' || (options->0->'choices'->0->>'id') || '|' || (options->0->'choices'->1->>'id') from menu_items where id = '${tea}'`).split("|");
-  const op = (type: string, payload: object) => `${asOwner} select public.staff_op9('${JSON.stringify({ id: crypto.randomUUID(), type, payload })}'::jsonb);`;
+  const op = (type: string, payload: object) => `${asOwner} select public.staff_op10('${JSON.stringify({ id: crypto.randomUUID(), type, payload })}'::jsonb);`;
   sql(op("ensure_customer", { id: cust, phone }));
   sql(op("open_bill", { id: bill, customer_id: cust }));
   sql(op("staff_order", { bill_id: bill, order_id: crypto.randomUUID(), items: [{ id: item, menu_item_id: tea, qty: 3, options: [{ group_id: grp, choice_id: first }] }] }));
@@ -193,11 +193,11 @@ test("a VIP customer shows the crown and checkout takes the VIP discount off by 
   const cust = crypto.randomUUID();
   const bill = crypto.randomUUID();
   sql(`update settings set vip_time_pct = 10, vip_fnb_pct = 20 where id = 1`);
-  sql(`${asOwner} select public.staff_op9('{"id":"${crypto.randomUUID()}","type":"ensure_customer","payload":{"id":"${cust}","phone":"${phone}","name":"VIP Guest"}}'::jsonb);`);
+  sql(`${asOwner} select public.staff_op10('{"id":"${crypto.randomUUID()}","type":"ensure_customer","payload":{"id":"${cust}","phone":"${phone}","name":"VIP Guest"}}'::jsonb);`);
   sql(`${asOwner} select public.owner_set_vip('${cust}', true);`);
-  sql(`${asOwner} select public.staff_op9('{"id":"${crypto.randomUUID()}","type":"open_bill","payload":{"id":"${bill}","customer_id":"${cust}"}}'::jsonb);`);
+  sql(`${asOwner} select public.staff_op10('{"id":"${crypto.randomUUID()}","type":"open_bill","payload":{"id":"${bill}","customer_id":"${cust}"}}'::jsonb);`);
   const tea = sql(`select id from menu_items where name_en = 'Tea'`);
-  sql(`${asOwner} select public.staff_op9('{"id":"${crypto.randomUUID()}","type":"staff_order","payload":{"bill_id":"${bill}","order_id":"${crypto.randomUUID()}","items":[{"id":"${crypto.randomUUID()}","menu_item_id":"${tea}","qty":5,"options":[]}]}}'::jsonb);`);
+  sql(`${asOwner} select public.staff_op10('{"id":"${crypto.randomUUID()}","type":"staff_order","payload":{"bill_id":"${bill}","order_id":"${crypto.randomUUID()}","items":[{"id":"${crypto.randomUUID()}","menu_item_id":"${tea}","qty":5,"options":[]}]}}'::jsonb);`);
   sql(`update bills set room_fee_share = 100 where id = '${bill}'`);
   const items = Number(sql(`select sum(oi.qty * oi.unit_price) from order_items oi join orders o on o.id = oi.order_id where o.bill_id = '${bill}'`));
   const fnbOff = Math.round(items * 0.2 * 100) / 100;

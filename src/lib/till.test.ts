@@ -53,3 +53,20 @@ test("counts: clean input, find differences", () => {
   assert.deepEqual(cleanCounts({ a: "3", b: "", c: "-1", d: "x", e: "2.5" }), { a: 3, e: 2.5 });
   assert.deepEqual(countDiffs({ a: 3, b: 2 }, { a: 3, b: 1, c: 9 }), ["b"]);
 });
+
+test("someone else's open shift locks me out; the owner and the person on shift may act", async () => {
+  const { shiftLockOwner } = await import("./till.ts");
+  const open = till({});
+  assert.equal(shiftLockOwner(snap({ tills: [open] }), "2026-12-22T17:00:00Z"), "nour"); // simba on nour's shift
+  assert.equal(shiftLockOwner(snap({ tills: [open], me: { user_id: "nour", role: "staff" } } as never), "2026-12-22T17:00:00Z"), null);
+  assert.equal(shiftLockOwner(snap({ tills: [open], me: { user_id: "zaky", role: "owner" } } as never), "2026-12-22T17:00:00Z"), null);
+  assert.equal(shiftLockOwner(snap({ tills: [] }), "2026-12-22T17:00:00Z"), null); // no tills in use: as before
+  // Nour handed off and it waits for the confirm: Nour's shift is over.
+  const handed = till({ closed_at: "2026-12-22T20:00:00Z", handed_to: "simba" });
+  assert.equal(shiftLockOwner(snap({ tills: [handed], me: { user_id: "nour", role: "staff" } } as never), "2026-12-22T20:05:00Z"), "nour");
+  assert.equal(shiftLockOwner(snap({ tills: [handed] }), "2026-12-22T20:05:00Z"), null); // simba isn't locked out (selling waits for the confirm)
+  // Nour's offline work from inside her own till still counts as hers after the next till opens.
+  const next = till({ id: "t2", opened_by: "simba", opened_at: "2026-12-22T20:10:00Z" });
+  assert.equal(shiftLockOwner(snap({ tills: [handed, next], me: { user_id: "nour", role: "staff" } } as never), "2026-12-22T19:00:00Z"), null);
+  assert.equal(shiftLockOwner(snap({ tills: [handed, next], me: { user_id: "nour", role: "staff" } } as never), "2026-12-22T21:00:00Z"), "simba");
+});

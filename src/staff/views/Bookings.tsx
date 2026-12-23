@@ -9,7 +9,7 @@ import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Seg
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { customerById, placeById } from "../derive";
 import { dispatch, uuid } from "../store";
-import { useSnap } from "../hooks";
+import { useSnap, useWho } from "../hooks";
 import { CustomerPicker } from "../components/CustomerPicker";
 
 function cairoLocalToIso(local: string) {
@@ -65,6 +65,7 @@ function BookingCard({ b }: { b: Booking }) {
   const place = placeById(snap, b.place_id);
   const mode = snap.modes.find((m) => m.id === b.mode_id);
   const busy = snap.sessions.some((s) => s.place_id === b.place_id && s.status === "active");
+  const who = useWho();
   return (
     <Card className="p-3 grid gap-2">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -79,6 +80,11 @@ function BookingCard({ b }: { b: Booking }) {
         {mode && !isOpenBooking(b) ? <span className="num text-muted">≈ {money((rateFor(snap.modes, snap.mode_prices, b.place_id, mode.id) * b.duration_minutes) / 60)}</span> : null}
       </div>
       {b.note ? <p className="text-sm text-muted">{b.note}</p> : null}
+      {b.source === "staff" || b.status !== "pending" ? (
+        <p className="text-xs text-muted" data-stamps>
+          {[b.source === "staff" ? t("who.bookingMade", { name: who(b.created_by) }) : null, b.status !== "pending" ? t("who.bookingAccepted", { name: who(b.decided_by) }) : null].filter(Boolean).join(" · ")}
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-1.5">
         {c?.phone ? <a className="h-9 px-3 inline-flex items-center rounded-[2px] border-2 border-strong font-semibold text-sm num" href={`tel:${c.phone}`}>{t("bk.call")} {c.phone}</a> : null}
         {b.status === "pending" ? (
