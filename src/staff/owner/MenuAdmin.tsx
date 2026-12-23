@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
-import { errorCode, supabase } from "@/lib/supabase";
+import { errorCode, rpc, supabase } from "@/lib/supabase";
 import type { Category, MenuItem, OptionGroup } from "@/lib/types";
 import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Select, Sheet, Textarea, Toggle, cx, useToast } from "@/components/ui";
 import { matchesSearch } from "@/lib/search";
@@ -23,7 +23,7 @@ export function MenuAdmin() {
   const cats = [...snap.categories].sort((a, b) => a.sort - b.sort);
   const searching = !!q.trim();
   // Deleted (archived) items never count as a match.
-  const hit = (i: MenuItem & { archived_at?: string | null }) => !i.archived_at && matchesSearch(q, i.name_ar, i.name_en, i.desc_ar, i.desc_en);
+  const hit = (i: MenuItem) => !i.archived_at && matchesSearch(q, i.name_ar, i.name_en, i.desc_ar, i.desc_en);
   const shownCats = searching ? cats.filter((c) => matchesSearch(q, c.name_ar, c.name_en) || snap.items.some((i) => i.category_id === c.id && hit(i))) : cats;
 
   return (
@@ -37,7 +37,7 @@ export function MenuAdmin() {
       {cats.length === 0 ? <Empty>{t("common.none")}</Empty> : null}
       {searching && !shownCats.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : null}
       {shownCats.map((c) => {
-        const items = snap.items.filter((i) => i.category_id === c.id).sort((a, b) => a.sort - b.sort);
+        const items = snap.items.filter((i) => i.category_id === c.id && !i.archived_at).sort((a, b) => a.sort - b.sort);
         const rows = searching && !matchesSearch(q, c.name_ar, c.name_en) ? items.filter(hit) : items;
         return (
           <section key={c.id} id={`m-cat-${c.id}`} className="grid gap-2">
@@ -123,6 +123,7 @@ function ItemSheet({ item, onClose }: { item: Partial<MenuItem>; onClose: () => 
   const [busy, setBusy] = useState(false);
   const [stocking, setStocking] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
   const opts = v.options ?? [];
   const setOpts = (o: OptionGroup[]) => setV({ ...v, options: o });
 
@@ -152,8 +153,36 @@ function ItemSheet({ item, onClose }: { item: Partial<MenuItem>; onClose: () => 
     if (ok) onClose();
   }
 
+  /** Gone for good if it was never sold; archived (kept for old bills and reports) if it was. */
+  async function remove() {
+    setBusy(true);
+    try {
+      const r = await rpc<{ mode: "deleted" | "archived" }>("delete_menu_item", { p_id: item.id });
+      await refresh();
+      toast(t(r.mode === "archived" ? "m.archived" : "m.deleted"));
+      onClose();
+    } catch (e) {
+      toast(errText(errorCode(e)), "error");
+      setBusy(false);
+      setConfirmDel(false);
+    }
+  }
+
+  const footer = confirmDel ? (
+    <>
+      <span className="text-sm font-semibold me-auto">{t("m.deleteConfirm")}</span>
+      <Button disabled={busy} onClick={() => setConfirmDel(false)}>{t("common.cancel")}</Button>
+      <Button variant="danger" busy={busy} disabled={!online} onClick={remove}>{t("m.deleteYes")}</Button>
+    </>
+  ) : (
+    <>
+      {item.id ? <Button variant="danger" className="me-auto" disabled={!online || busy} onClick={() => setConfirmDel(true)}>{t("common.delete")}</Button> : null}
+      <Button variant="primary" busy={busy} disabled={!online || !v.name_ar?.trim() || !v.name_en?.trim() || !v.category_id} onClick={submit}>{t("common.save")}</Button>
+    </>
+  );
+
   return (
-    <Sheet open onClose={onClose} wide title={item.id ? n(item as MenuItem) : t("m.newItem")} footer={<Button variant="primary" busy={busy} disabled={!online || !v.name_ar?.trim() || !v.name_en?.trim() || !v.category_id} onClick={submit}>{t("common.save")}</Button>}>
+    <Sheet open onClose={onClose} wide title={item.id ? n(item as MenuItem) : t("m.newItem")} footer={footer}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t("m.nameAr")}><Input id="it-ar" dir="rtl" value={v.name_ar ?? ""} onChange={(e) => setV({ ...v, name_ar: e.target.value })} /></Field>
         <Field label={t("m.nameEn")}><Input id="it-en" dir="ltr" value={v.name_en ?? ""} onChange={(e) => setV({ ...v, name_en: e.target.value })} /></Field>
