@@ -18,7 +18,7 @@ export type BookingAsk = {
 };
 
 const BOOK_WORDS = /(^| )(احجز|احجزلي|احجزلنا|نحجز|حجز|احجز لي|book|booking|reserve|reservation)( |$)/;
-const GENERIC = new Set(["اوضه", "اوض", "غرفه", "room", "rooms", "the", "a", "ال"].map(normalizeSearch));
+const GENERIC = new Set(["اوضه", "اوض", "غرفه", "ورك", "سبيس", "اسبيس", "workspace", "space", "room", "rooms", "the", "a", "ال"].map(normalizeSearch));
 const ALIASES: Record<string, string[]> = { playstation: ["ps", "ps5", "ps4", "بلاي", "بلايستيشن", "بلايستيشن", "بلاستيشن", "play"], meeting: ["ميتنج", "ميتينج", "اجتماعات", "اجتماع"] };
 const HOUR_WORDS: Record<string, number> = {
   واحده: 1, وحده: 1, اتنين: 2, اثنين: 2, تلاته: 3, ثلاثه: 3, اربعه: 4, خمسه: 5, سته: 6, سبعه: 7, تمانيه: 8, ثمانيه: 8, تسعه: 9, عشره: 10, حداشر: 11, اتناشر: 12,

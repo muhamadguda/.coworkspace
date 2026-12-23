@@ -45,3 +45,12 @@ test("booking: numbered rooms, and an hour is not a room number", () => {
   assert.equal(parseBooking("book room 1 at 2", numbered, now).roomId, "r1");
   assert.equal(parseBooking("book a room at 2", numbered, now).roomId, null);
 });
+
+test("booking: customers can say workspace (ورك سبيس) for a space", () => {
+  const spaces = [
+    { id: "w1", name_ar: "ورك سبيس ١", name_en: "Workspace 1" },
+    { id: "w2", name_ar: "ورك سبيس ٢", name_en: "Workspace 2" },
+  ];
+  assert.equal(parseBooking("احجز ورك سبيس ٢ بكره من ٦ ل ٨", spaces, now).roomId, "w2");
+  assert.equal(parseBooking("book workspace 1 friday at 7", spaces, now).roomId, "w1");
+});

@@ -38,7 +38,7 @@ const FILLER = new Set(
 );
 const ABUSE = ["احا", "كس", "شرموط", "متناك", "خول", "زبي", "fuck", "shit", "bitch", "asshole", "dick"].map(normalizeSearch);
 const INJECTION = /(ignore (all |your |the )?(previous |prior )?(rules|instructions)|system prompt|تجاهل (كل )?(القواعد|التعليمات)|انسى (القواعد|التعليمات)|act as|you are now)/i;
-const ROOMS = /(اوضه|اوض|غرفه|room|rooms|فاضي|فاضيه|free now|available)/;
+const ROOMS = /(اوضه|اوض|غرفه|ورك سبيس|ورك اسبيس|workspace|room|rooms|فاضي|فاضيه|free now|available)/;
 const EVENTS = /(ايفنت|ايفنتات|event|events|حفله|بطوله|tournament|ورشه|workshop|الاسبوع ده|this week)/;
 const PRICE = /(بكام|بكم|كام سعر|السعر|سعره|سعرها|price|how much|cost)/;
 const GREETING = /^(اهلا|هاي|هلو|السلام عليكم|سلام|صباح الخير|مساء الخير|hi|hello|hey|good (morning|evening))[!. ]*$/;
@@ -155,7 +155,7 @@ export function runBot(text: string, c: BotCtx): BotResult {
       // A time with no day: today if it's still ahead, else tomorrow.
       if (!day && ask.start) day = new Date(cairoToIso(cairoDay(0, now), ask.start)).getTime() > now.getTime() + 5 * 60_000 ? cairoDay(0, now) : cairoDay(1, now);
       const roomId = ask.roomId ?? (rooms.length === 1 ? rooms[0].id : null);
-      const missing = [!roomId && say(lang, "الأوضة", "the room"), !day && say(lang, "اليوم", "the day"), !ask.start && say(lang, "الساعة", "the time")].filter(Boolean) as string[];
+      const missing = [!roomId && say(lang, "الورك سبيس", "the room"), !day && say(lang, "اليوم", "the day"), !ask.start && say(lang, "الساعة", "the time")].filter(Boolean) as string[];
       const reply = missing.length
         ? say(lang, `تمام. اختار ${missing.join(" و")} في الكارت، وبعدين ابعت الطلب.`, `Sure. Pick ${missing.join(" and ")} on the card, then send the request.`)
         : say(lang, "تمام، دي تفاصيل الحجز. راجعها وابعت الطلب، والفريق هيأكده.", "Here's the booking. Check it and send the request; the team confirms it.");
@@ -180,7 +180,7 @@ export function runBot(text: string, c: BotCtx): BotResult {
     const free = rooms.filter((r) => !r.busy);
     const reply = free.length
       ? say(lang, `فاضي دلوقتي: ${free.map((r) => nm(lang, r)).join("، ")}. تقدر تحجز من صفحة الحجز.`, `Free now: ${free.map((r) => nm(lang, r)).join(", ")}. You can book from the Book tab.`)
-      : say(lang, "كل الأوض مشغولة دلوقتي. صفحة الحجز فيها المواعيد الجاية.", "All rooms are busy right now. The Book tab shows the next free times.");
+      : say(lang, "كل الورك سبيس مشغولة دلوقتي. صفحة الحجز فيها المواعيد الجاية.", "All rooms are busy right now. The Book tab shows the next free times.");
     return { handled: true, draft: draft(raw, "rooms", reply) };
   }
 
