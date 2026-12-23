@@ -113,3 +113,46 @@ test("chat: nothing is ordered until the customer taps Confirm, then the order i
     sql(`update orders set status = 'rejected' where customer_id in (select id from customers where phone = '${phone}') and status = 'new'`);
   }
 });
+
+test("chat booking: a card to check, and only the customer's tap sends the request", async ({ page }) => {
+  const room = sql(`select id from places where kind = 'room' and active order by sort limit 1`);
+  const phone = "010" + String(Date.now()).slice(-8);
+  const day = sql(`select to_char((now() at time zone 'Africa/Cairo')::date + 3, 'YYYY-MM-DD')`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript((p) => {
+    localStorage.setItem("dot.lang", "en");
+    localStorage.setItem("dot.installed", "1");
+    localStorage.setItem("dot.me", JSON.stringify({ phone: p, code: "", name: "" }));
+  }, phone);
+  sql(`update settings set voice_enabled = true where id = 1`);
+  try {
+    await page.route("**/api/voice", (route) =>
+      route.fulfill({
+        json: {
+          ok: true, request_id: "00000000-0000-4000-8000-000000000002", path: "bot", transcript: "", language: "en", intent: "rooms",
+          reply: "Here's the booking. Check it and send the request; the team confirms it.", flag: "none",
+          lines: [], unsure: [], sold_out: [], show: [], nudge: null,
+          booking: { place_id: room, day, start: "18:00", minutes: 120 },
+        },
+      }),
+    );
+    await page.goto("/menu");
+    await page.locator("[data-assistant-bar]").click();
+    const chat = page.locator("[data-assistant-chat]");
+    await chat.getByRole("textbox").fill("book room 1 in three days 6 to 8");
+    await chat.getByRole("textbox").press("Enter");
+    const card = chat.locator("[data-chat-booking]");
+    await expect(card).toBeVisible();
+    await expect(card.getByText("Free", { exact: true })).toBeVisible();
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/en-5-chat-booking.png` });
+    expect(sql(`select count(*) from bookings b join customers c on c.id = b.customer_id where c.phone = '${phone}'`)).toBe("0");
+
+    await card.locator("[data-chat-booking-send]").click();
+    await expect(chat.locator("[data-chat-booked]")).toBeVisible();
+    await expect.poll(() => sql(`select b.status || ' ' || b.duration_minutes from bookings b join customers c on c.id = b.customer_id where c.phone = '${phone}'`)).toBe("pending 120");
+    await page.screenshot({ path: `${SHOTS}/en-6-chat-booked.png` });
+  } finally {
+    sql(`update settings set voice_enabled = false where id = 1`);
+  }
+});

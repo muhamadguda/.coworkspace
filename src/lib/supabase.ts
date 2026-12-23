@@ -30,6 +30,8 @@ export function errorCode(err: unknown): string {
       : err && typeof err === "object" && "message" in err
         ? String((err as { message: unknown }).message)
         : "unknown";
+  // The database lock on overlapping confirmed bookings.
+  if (/bookings_no_overlap/.test(msg)) return "slot_taken";
   const m = msg.match(/^([a-z_]+)(?::|$)/);
   return m ? m[1] : msg;
 }

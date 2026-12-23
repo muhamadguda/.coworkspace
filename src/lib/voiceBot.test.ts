@@ -110,3 +110,13 @@ test("bot: asking about a category shows its items as cards, no model call", () 
   const price = runBot("اللاتيه بكام", withCats());
   assert.ok(price.handled && price.draft.show[0] === "latte", "a price answer shows the item's card");
 });
+
+test("bot: a booking gives a card to check, never a booking, and asks for what's missing", () => {
+  const b = runBot("احجزلي الاوضه الكبيره بكره من ٦ ل ٨", ctx());
+  assert.ok(b.handled && b.draft.intent === "rooms" && !b.draft.lines.length, JSON.stringify(b));
+  assert.deepEqual(b.draft.booking, { place_id: "r1", day: "2026-12-24", start: "18:00", minutes: 120 });
+  const noRoom = runBot("book a room friday at 7", ctx({ lang: "en" }));
+  assert.ok(noRoom.handled && noRoom.draft.booking?.place_id === null && /the room/.test(noRoom.draft.reply), JSON.stringify(noRoom));
+  const timeOnly = runBot("book the small room at 3", ctx({ lang: "en" }));
+  assert.ok(timeOnly.handled && timeOnly.draft.booking?.day === "2026-12-23", "a time with no day is today while it's ahead");
+});

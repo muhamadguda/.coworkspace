@@ -17,7 +17,7 @@ const NO_FAVS: string[] = [];
 
 type Mine = { exclusive?: boolean; vip?: { time_pct: number; fnb_pct: number } | null; station: { id: string; name: string } | null; menus: { id: string; name_ar: string; name_en: string; item_ids: string[] }[]; items: MenuItem[] };
 
-export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog: Catalog; place: QrPlace | null; onRefresh: () => void }) {
+export function MenuView({ catalog: publicCatalog, place, onRefresh, onBook }: { catalog: Catalog; place: QrPlace | null; onRefresh: () => void; onBook: () => void }) {
   const { t, n, money } = useI18n();
   const [mine, setMine] = useState<Mine | null>(null);
   const [rawCart, setCart] = useState<CartLine[]>([]);
@@ -223,6 +223,7 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
         }
         onPick={(it) => setPicking(it)}
         onReview={() => setReviewing(true)}
+        onBook={onBook}
         onAddLines={(lines) =>
           setCart((c) => {
             const next = c.slice();
