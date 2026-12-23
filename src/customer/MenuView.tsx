@@ -3,14 +3,15 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
-import { isValidPhone, normalizePhone } from "@/lib/phone";
+import { isValidPhone } from "@/lib/phone";
 import { round2 } from "@/lib/billing";
 import type { CartLine, Catalog, ChosenOption, MenuItem, OrderStatus } from "@/lib/types";
 import { Button, Card, Empty, Field, Input, Pill, SearchInput, Sheet, Textarea, Toggle, VipCrown, cx, useToast } from "@/components/ui";
 import { SEARCH_MIN, matchesSearch } from "@/lib/search";
-import { addMyOrder, getFavorites, getIdentity, getLastOrder, getMyOrders, setIdentity, setLastOrder, setQrPlace, toggleFavorite, subscribeSaved, type QrPlace } from "./local";
+import { getFavorites, getIdentity, getLastOrder, getMyOrders, setQrPlace, toggleFavorite, subscribeSaved, type QrPlace } from "./local";
 import { NotifyButton } from "@/components/NotifyButton";
 import { Assistant, markVoiceSent } from "./Assistant";
+import { placeOrder } from "./placeOrder";
 
 const NO_FAVS: string[] = [];
 
@@ -197,7 +198,16 @@ export function MenuView({ catalog: publicCatalog, place, onRefresh }: { catalog
       <Assistant
         catalog={catalog}
         token={token}
-        cartCount={cartCount}
+        cart={cart}
+        cartTotal={cartTotal}
+        place={place}
+        station={mine?.station ?? null}
+        onPlaced={(_code, orderId) => {
+          markVoiceSent(orderId);
+          setCart([]);
+          setOrdersTick((x) => x + 1);
+          onRefresh();
+        }}
         cartBar={
           cartCount > 0 ? (
             <div className="mx-auto max-w-3xl flex items-center justify-between gap-3 py-3" style={{ paddingInline: "max(16px, env(safe-area-inset-left, 0px))" }}>
@@ -448,25 +458,17 @@ function CheckoutSheetBody({ open, onClose, cart, setCart, catalog, place, stati
     setBusy(true);
     setError(null);
     try {
-      const res = await rpc<{ order_id: string; customer_code: string | null; name: string | null }>("customer_place_order2", {
-        p_order_id: orderId,
-        p_token: place?.token ?? null,
-        p_phone: normalizePhone(phone),
-        p_code: withCode && code.trim() ? code.trim() : null,
-        p_name: name.trim(),
-        p_items: cart.map((l) => ({ menu_item_id: l.menu_item_id, qty: l.qty, options: l.options.map((o) => ({ group_id: o.group_id, choice_id: o.choice_id })), note: l.note })),
-        p_note: note.trim(),
-        p_to_station: toStation,
+      const res = await placeOrder({
+        orderId,
+        cart,
+        place,
+        phone,
+        code: withCode && code.trim() ? code.trim() : null,
+        name,
+        note,
+        toStation,
       });
-      const prev = getIdentity();
-      setIdentity({
-        phone: normalizePhone(phone),
-        code: res.customer_code ?? (withCode && code.trim() ? code.trim() : prev.phone === normalizePhone(phone) ? prev.code : ""),
-        name: name.trim() || res.name || prev.name,
-      });
-      addMyOrder(res.order_id);
-      setLastOrder(cart);
-      onSent(res.customer_code, res.order_id);
+      onSent(res.customerCode, res.orderId);
     } catch (e) {
       const c = isNetworkError(e) ? "network" : errorCode(e);
       setError(errText(c));

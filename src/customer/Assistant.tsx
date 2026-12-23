@@ -6,12 +6,14 @@
 // The chat lives in this tab only (sessionStorage). dots never stores audio.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useI18n } from "@/lib/i18n";
-import { rpc } from "@/lib/supabase";
+import { useErrorText, useI18n } from "@/lib/i18n";
+import { errorCode, isNetworkError, rpc } from "@/lib/supabase";
+import { isValidPhone } from "@/lib/phone";
 import { MAX_CLIP_SECONDS, REASON_TEXT, type VoiceDraft } from "@/lib/voice";
-import type { CartLine, Catalog, ChosenOption, MenuItem } from "@/lib/types";
-import { Button, cx } from "@/components/ui";
-import { getIdentity } from "./local";
+import type { CartLine, Catalog, ChosenOption, MenuItem, OrderStatus } from "@/lib/types";
+import { Button, Pill, cx } from "@/components/ui";
+import { getIdentity, type QrPlace } from "./local";
+import { placeOrder } from "./placeOrder";
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -38,6 +40,10 @@ type Msg = {
   undone?: boolean;
   nudge?: Nudge | null;
   error?: boolean;
+  /** confirm: the order summary with a Confirm button; placed: the sent order and its status. */
+  kind?: "confirm" | "placed";
+  orderId?: string;
+  code?: string | null;
 };
 
 // The browser's own speech-to-text, where it has one (Chrome, Edge, Safari): the words go to our rules first,
@@ -143,24 +149,36 @@ export function Assistant({
   catalog,
   token,
   cartBar,
-  cartCount,
+  cart,
+  cartTotal,
+  place,
+  station,
   onAddLines,
   onRemoveLines,
   onPick,
   onReview,
+  onPlaced,
 }: {
   catalog: Catalog;
   token: string | null;
   /** The cart row, shown in the same bottom dock as the assistant bar. */
   cartBar: ReactNode;
-  cartCount: number;
+  cart: CartLine[];
+  cartTotal: number;
+  place: QrPlace | null;
+  station: { id: string; name: string } | null;
+  /** After the customer confirms in the chat and the order is placed. */
+  onPlaced: (code: string | null, orderId: string) => void;
   onAddLines: (lines: CartLine[]) => void;
   onRemoveLines: (lines: CartLine[]) => void;
   onPick: (item: MenuItem) => void;
   onReview: () => void;
 }) {
-  const { t, n, lang } = useI18n();
+  const { t, n, lang, money } = useI18n();
+  const errText = useErrorText();
   const online = useOnline();
+  const cartCount = cart.reduce((a, l) => a + l.qty, 0);
+  const [placing, setPlacing] = useState(false);
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -288,6 +306,8 @@ export function Assistant({
         // A voice clip shows what was heard in place of "Voice message".
         if (!("text" in input) && d.transcript) next[next.findIndex((m) => m.id === mine.id)] = { ...mine, text: d.transcript };
         next.push({ id: uid(), who: "dots", text: d.reply, draft: d, added, nudge: d.nudge ?? null });
+        // Lines went into the cart: show the order to confirm. The customer's tap places it, never the assistant.
+        if (added.length) next.push({ id: uid(), who: "dots", text: "", kind: "confirm" });
         return next;
       });
     } catch {
@@ -405,7 +425,7 @@ export function Assistant({
     setMsgs((x) => x.map((y) => (y.id === m.id ? { ...y, undone: true } : y)));
   }
 
-  function addOne(id: string, qty: number) {
+  function addOne(id: string, qty: number, quiet = false) {
     const it = item(id);
     if (!it) return;
     if (it.options.length) {
@@ -414,7 +434,43 @@ export function Assistant({
     }
     const line: CartLine = { key: `${id}||`, menu_item_id: id, qty, options: [], note: "" };
     onAddLines([line]);
-    setMsgs((x) => [...x, { id: uid(), who: "dots", text: t("as.added"), added: [line] }]);
+    if (!quiet) setMsgs((x) => [...x, { id: uid(), who: "dots", text: t("as.added"), added: [line] }]);
+  }
+
+  /** The newest confirm card is the live one; older ones fold away. */
+  const lastConfirm = [...msgs].reverse().find((m) => m.kind === "confirm")?.id;
+  const lastIsConfirm = msgs.length > 0 && msgs[msgs.length - 1].kind === "confirm";
+
+  function askConfirm() {
+    setMsgs((x) => [...x, { id: uid(), who: "dots", text: "", kind: "confirm" }]);
+  }
+
+  /** The customer tapped Confirm. Without a saved phone (or a code where one is needed) the full sheet asks for it. */
+  async function confirmOrder() {
+    const me = getIdentity();
+    const toStation = !!station;
+    if (!cart.length || placing) return;
+    if (!isValidPhone(me.phone) || (toStation && !/^\d{6}$/.test(me.code))) {
+      close();
+      onReview();
+      return;
+    }
+    setPlacing(true);
+    try {
+      const res = await placeOrder({ orderId: crypto.randomUUID(), cart, place, phone: me.phone, code: me.code && /^\d{6}$/.test(me.code) ? me.code : null, name: me.name, note: "", toStation });
+      setMsgs((x) => [...x.filter((m) => m.kind !== "confirm"), { id: uid(), who: "dots", text: "", kind: "placed", orderId: res.orderId, code: res.customerCode }]);
+      onPlaced(res.customerCode, res.orderId);
+    } catch (e) {
+      const c = isNetworkError(e) ? "network" : errorCode(e);
+      if (c === "code_required") {
+        close();
+        onReview();
+        return;
+      }
+      setMsgs((x) => [...x, { id: uid(), who: "dots", text: errText(c), error: true }]);
+    } finally {
+      setPlacing(false);
+    }
   }
 
   const showBar = on && online;
@@ -504,6 +560,12 @@ export function Assistant({
                     <p key={m.id} className="justify-self-end max-w-[82%] px-3 py-2 rounded-[2px] bg-strong text-bg whitespace-pre-wrap break-words" data-chat-me>
                       {m.text}
                     </p>
+                  ) : m.kind === "confirm" ? (
+                    m.id === lastConfirm && cart.length ? (
+                      <ConfirmCard key={m.id} cart={cart} total={cartTotal} place={place} placing={placing} onConfirm={confirmOrder} onEdit={() => { close(); onReview(); }} item={item} />
+                    ) : null
+                  ) : m.kind === "placed" ? (
+                    <PlacedCard key={m.id} orderId={m.orderId!} code={m.code ?? null} />
                   ) : (
                     <DotsSays key={m.id} error={m.error}>
                       {reply(m)}
@@ -517,6 +579,15 @@ export function Assistant({
                 ) : null}
               </div>
             </div>
+
+            {cartCount > 0 && !lastIsConfirm && !busy ? (
+              <div className="border-t-2 border-line px-3 py-2 flex items-center justify-between gap-3 bg-surface" data-chat-order-strip>
+                <span className="text-sm">
+                  {t("c.cartCount", { n: cartCount })} · <span className="num font-bold">{money(cartTotal)}</span>
+                </span>
+                <Button size="sm" variant="accent" onClick={askConfirm}>{t("as.orderNow")}</Button>
+              </div>
+            ) : null}
 
             {askConsent ? (
               <div className="border-t-2 border-line px-3 py-3 grid gap-2 bg-surface">
@@ -583,6 +654,14 @@ export function Assistant({
     return (
       <>
         {m.text ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : null}
+        {d?.show?.length ? (
+          <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1" data-chat-items>
+            {d.show.map((id) => {
+              const it = item(id);
+              return it ? <ItemTile key={id} it={it} qty={cart.filter((l) => l.menu_item_id === id).reduce((a, l) => a + l.qty, 0)} onAdd={() => addOne(id, 1, true)} onLess={() => onRemoveLines([{ key: `${id}||`, menu_item_id: id, qty: 1, options: [], note: "" }])} onPick={() => onPick(it)} /> : null;
+            })}
+          </div>
+        ) : null}
         {m.added?.length ? (
           <div className={cx("grid gap-1 border-t-2 border-dashed border-line pt-2", m.undone && "opacity-50 line-through")}>
             <ul className="grid gap-1 text-sm">
@@ -664,4 +743,119 @@ export function Assistant({
       </>
     );
   }
+}
+
+/** A menu item inside the chat, drawn from live menu data (never from the model's words). */
+function ItemTile({ it, qty, onAdd, onLess, onPick }: { it: MenuItem; qty: number; onAdd: () => void; onLess: () => void; onPick: () => void }) {
+  const { t, n, money } = useI18n();
+  const out = it.available === false;
+  return (
+    <div className={cx("w-36 shrink-0 grid gap-1.5 rounded-[2px] border-2 border-line bg-bg p-1.5", out && "opacity-60")} data-chat-item>
+      {it.image_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={it.image_url} alt="" className="h-20 w-full object-cover rounded-[2px]" loading="lazy" />
+      ) : (
+        <div aria-hidden className="h-20 w-full rounded-[2px] tile-pattern" />
+      )}
+      <span className="text-sm font-semibold leading-snug line-clamp-2 min-h-[2.5em]">{n(it)}</span>
+      <div className="flex items-center justify-between gap-1">
+        <span className="num text-sm font-bold">{money(it.price)}</span>
+        {out ? (
+          <Pill tone="busy">{t("c.soldOut")}</Pill>
+        ) : it.options.length ? (
+          <Button size="sm" variant={qty ? "primary" : "accent"} onClick={onPick} aria-label={`${t("common.add")} ${n(it)}`}>
+            {qty ? <span className="num">{qty}</span> : null}+
+          </Button>
+        ) : qty ? (
+          <div className="flex items-center" dir="ltr">
+            <button type="button" onClick={onLess} aria-label={`− ${n(it)}`} className="size-8 grid place-items-center rounded-[2px] border-2 border-strong bg-surface font-bold">−</button>
+            <span className="num w-6 text-center font-bold">{qty}</span>
+            <button type="button" onClick={onAdd} aria-label={`+ ${n(it)}`} className="size-8 grid place-items-center rounded-[2px] border-2 border-strong bg-strong text-bg font-bold">+</button>
+          </div>
+        ) : (
+          <Button size="sm" variant="accent" onClick={onAdd} aria-label={`${t("common.add")} ${n(it)}`}>+</Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The order to confirm, read from the live cart. Only the customer's tap on Confirm places it. */
+function ConfirmCard({ cart, total, place, placing, onConfirm, onEdit, item }: { cart: CartLine[]; total: number; place: QrPlace | null; placing: boolean; onConfirm: () => void; onEdit: () => void; item: (id: string) => MenuItem | undefined }) {
+  const { t, n, money } = useI18n();
+  const me = getIdentity();
+  return (
+    <div className="ms-9 grid gap-3 rounded-[2px] border-2 border-strong bg-surface p-3" data-chat-confirm>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="font-display text-lg font-bold">{t("as.confirmTitle")}</span>
+        <span className="text-xs text-muted">{place ? t("c.orderingFrom", { place: n(place) }) : t("as.pickup")}</span>
+      </div>
+      <ul className="grid gap-1.5 text-sm">
+        {cart.map((l) => {
+          const it = item(l.menu_item_id);
+          return it ? (
+            <li key={l.key} className="flex justify-between gap-3">
+              <span className="min-w-0">
+                <span className="num">{l.qty}×</span> {n(it)}
+                {l.options.length ? <span className="text-muted"> ({l.options.map((o) => n({ name_ar: o.choice_ar, name_en: o.choice_en })).join("، ")})</span> : null}
+              </span>
+              <span className="num shrink-0">{money(Number(it.price) * l.qty)}</span>
+            </li>
+          ) : null;
+        })}
+      </ul>
+      <div className="flex justify-between gap-3 border-t-2 border-dashed border-line pt-2 font-bold">
+        <span>{t("common.total")}</span>
+        <span className="num">{money(total)}</span>
+      </div>
+      <p className="text-xs text-muted">{isValidPhone(me.phone) ? t("as.confirmAs", { phone: `•••${me.phone.slice(-3)}` }) : t("as.confirmNeedsPhone")}</p>
+      <div className="grid grid-cols-[1fr_auto] gap-2">
+        <Button variant="accent" size="lg" busy={placing} onClick={onConfirm} data-chat-confirm-button>
+          {t("as.confirm")}
+        </Button>
+        <Button size="lg" onClick={onEdit}>{t("as.edit")}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** After the order is placed: its status, kept fresh while the chat is open. */
+function PlacedCard({ orderId, code }: { orderId: string; code: string | null }) {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<OrderStatus>("new");
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const res = await rpc<{ id: string; status: OrderStatus }[]>("customer_order_status", { p_ids: [orderId] });
+        const s = res.find((r) => r.id === orderId)?.status;
+        if (alive && s) setStatus(s);
+      } catch {
+        /* keep the last status */
+      }
+    };
+    void tick();
+    const id = setInterval(tick, 8000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [orderId]);
+  const tone = status === "new" ? "warn" : status === "accepted" ? "accent" : status === "served" ? "free" : "busy";
+  return (
+    <div className="ms-9 grid gap-2 rounded-[2px] border-2 border-free bg-surface p-3" data-chat-placed>
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-display text-lg font-bold">{t("as.placed")}</span>
+        <Pill tone={tone}>{t(`c.status.${status}` as const)}</Pill>
+      </div>
+      <p className="text-sm text-muted">{t("as.placedHint")}</p>
+      {code ? (
+        <div className="grid gap-0.5 text-center border-2 border-strong rounded-[2px] p-2">
+          <span className="text-xs text-muted">{t("c.yourCodeIs")}</span>
+          <span className="num text-3xl font-bold tracking-[0.3em]">{code}</span>
+          <span className="text-xs">{t("c.keepCode")}</span>
+        </div>
+      ) : null}
+    </div>
+  );
 }

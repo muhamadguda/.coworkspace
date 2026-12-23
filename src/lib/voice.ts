@@ -5,7 +5,7 @@
 
 import type { Catalog, MenuItem, PublicEvent } from "./types.ts";
 
-export const PROMPT_VERSION = "v1-2026-12-23";
+export const PROMPT_VERSION = "v2-2026-12-23";
 export const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 
 export const MAX_CLIP_BYTES = 1_000_000;
@@ -101,9 +101,9 @@ export type StaticContext = {
 
 export function persona(venue: string): string {
   return [
-    `إنت مساعد الطلبات في ${venue}، مساحة شغل وقهوة. بتتكلم مصري بسيط وودود، زي اللي واقف على الكاونتر.`,
+    `إنت دوت، مساعد الطلبات في ${venue}، مساحة شغل وقهوة. بتتكلم مصري بسيط وودود، زي اللي واقف على الكاونتر. لو حد سألك اسمك، قول دوت.`,
     "رد بنفس لغة الزبون. جملة أو جملتين بس.",
-    `You are the ordering assistant at ${venue}, a co-working space and café. Sound like the friendly person at the counter: casual, warm, short.`,
+    `You are Dot (دوت), the ordering assistant at ${venue}, a co-working space and café. Sound like the friendly person at the counter: casual, warm, short.`,
     "Reply in the customer's language; mixing Arabic and English is normal. One or two short sentences.",
   ].join("\n");
 }
@@ -239,6 +239,7 @@ export const RESPONSE_SCHEMA = {
         required: ["heard"],
       },
     },
+    show: { type: "ARRAY", items: { type: "INTEGER" }, description: "Item numbers from MENU to show as cards when the customer asks what there is, asks about items, or wants ideas. At most 6. Empty when they only order." },
     reply: { type: "STRING" },
     flag: { type: "STRING", enum: [...FLAGS] },
   },
@@ -256,6 +257,8 @@ export type VoiceDraft = {
   lines: DraftLine[];
   unsure: Unsure[];
   sold_out: string[];
+  /** Menu items to show as cards in the chat (ids), from the rules or the model. */
+  show: string[];
 };
 
 export const CONFIDENCE_MIN = 0.6;
@@ -282,6 +285,7 @@ export function validateDraft(raw: unknown, index: MenuIndex, allowed: Set<strin
     lines: [],
     unsure: [],
     sold_out: [],
+    show: [],
   };
   const itemFor = (no: unknown) => {
     const it = index.byNo.get(Number(no));
@@ -328,6 +332,12 @@ export function validateDraft(raw: unknown, index: MenuIndex, allowed: Set<strin
       .filter((id, i, a) => a.indexOf(id) === i)
       .slice(0, 3);
     out.unsure.push({ heard: String(u?.heard ?? "").slice(0, 60), qty: clampInt(u?.qty, 1, MAX_QTY, 1), candidates: cands });
+  }
+
+  const show = Array.isArray(r.show) ? r.show.slice(0, 12) : [];
+  for (const no of show) {
+    const it = index.byNo.get(Number(no));
+    if (it && allowed.has(it.id) && !out.show.includes(it.id) && out.show.length < 6) out.show.push(it.id);
   }
 
   // An order with nothing usable is not an order.

@@ -75,7 +75,7 @@ test("bot: abuse and injection are flagged without a model call", () => {
   assert.ok(i.handled && i.draft.flag === "injection");
 });
 
-const d = (o: Partial<VoiceDraft>): VoiceDraft => ({ transcript: "", language: "ar", intent: "order", reply: "", flag: "none", lines: [], unsure: [], sold_out: [], ...o });
+const d = (o: Partial<VoiceDraft>): VoiceDraft => ({ transcript: "", language: "ar", intent: "order", reply: "", flag: "none", lines: [], unsure: [], sold_out: [], show: [], ...o });
 const nctx = { lang: "ar" as const, items, allowed: new Set(items.map((i) => i.id)), pairs: { latte: ["cake", "tea"] }, events: [], vip: null, now: new Date("2026-12-23T10:00:00Z") };
 
 test("nudges: one at most, from live data, and never for flagged or staff turns", () => {
@@ -93,4 +93,20 @@ test("nudges: one at most, from live data, and never for flagged or staff turns"
   const ev = pickNudge(d({ intent: "menu_question" }), { ...nctx, events: [{ id: "e", title_ar: "ليلة فيفا", title_en: "FIFA", desc_ar: "", desc_en: "", starts_at: "2026-12-24T18:00:00Z", ends_at: null, price: 0, capacity: null, image_url: "", place: null, seats_left: null }] });
   assert.equal(ev?.kind, "event");
   assert.equal(pickNudge(d({ intent: "menu_question" }), nctx), null, "nothing worth saying: no nudge");
+});
+
+test("bot: asking about a category shows its items as cards, no model call", () => {
+  const categories = [
+    { id: "drinks", name_ar: "مشروبات سخنة", name_en: "Hot drinks", sort: 1, active: true },
+    { id: "cold", name_ar: "مشروبات ساقعة", name_en: "Cold drinks", sort: 2, active: true },
+    { id: "sweets", name_ar: "حلويات", name_en: "Desserts", sort: 3, active: true },
+  ];
+  const withCats = (o: Partial<BotCtx> = {}) => ctx({ catalog: { ...ctx().catalog, categories }, ...o });
+  const hot = runBot("إيه اللي متاح سخن؟", withCats());
+  assert.ok(hot.handled && hot.draft.intent === "menu_question" && hot.draft.show.includes("latte") && !hot.draft.lines.length, JSON.stringify(hot));
+  const sweets = runBot("what desserts do you have", withCats({ lang: "en" }));
+  assert.ok(sweets.handled && sweets.draft.show.includes("cake") && !sweets.draft.show.includes("brownie"), "sold-out items are left out of the cards");
+  assert.equal(runBot("مشروبات", withCats()).handled, false, "a word two categories share is a miss");
+  const price = runBot("اللاتيه بكام", withCats());
+  assert.ok(price.handled && price.draft.show[0] === "latte", "a price answer shows the item's card");
 });

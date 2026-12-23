@@ -28,6 +28,7 @@ async function stubAssistant(page: Page, lang: "ar" | "en") {
         ],
         unsure: [],
         sold_out: [],
+        show: [espresso, water, croissant],
         nudge: { kind: "pair", text: lang === "ar" ? "ناس كتير بتاخد كرواسون زبدة مع الإسبريسو. أضيفه؟" : "People often have a butter croissant with espresso. Add one?", item_id: croissant },
       },
     }),
@@ -61,7 +62,12 @@ for (const lang of ["ar", "en"] as const) {
       expect(send && send.x >= 0 && send.x + send.width <= 390 && send.y + send.height <= 844, `send button at ${JSON.stringify(send)}`).toBeTruthy();
       await box.press("Enter");
       await expect(chat.locator("[data-voice-nudge]")).toBeVisible();
+      // Menu cards come from live menu data, and the order waits for the customer's Confirm.
+      await expect(chat.locator("[data-chat-item]")).toHaveCount(3);
+      await expect(chat.locator("[data-chat-confirm]")).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${lang}-3-chat-reply.png` });
+      await chat.locator("[data-chat-confirm]").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${SHOTS}/${lang}-3b-chat-confirm.png` });
 
       await page.keyboard.press("Escape");
       await expect(chat).toHaveCount(0);
@@ -71,3 +77,39 @@ for (const lang of ["ar", "en"] as const) {
     }
   });
 }
+
+test("chat: nothing is ordered until the customer taps Confirm, then the order is placed with its status", async ({ page }) => {
+  const token = sql(`select qr_token from places where name_en = 'Table 2'`);
+  const phone = "010" + String(Date.now()).slice(-8);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript((p) => {
+    localStorage.setItem("dot.lang", "en");
+    localStorage.setItem("dot.installed", "1");
+    localStorage.setItem("dot.me", JSON.stringify({ phone: p, code: "", name: "" }));
+  }, phone);
+  sql(`update settings set voice_enabled = true where id = 1`);
+  try {
+    await stubAssistant(page, "en");
+    await page.goto(`/menu?t=${token}`);
+    await page.locator("[data-assistant-bar]").click();
+    const chat = page.locator("[data-assistant-chat]");
+    await chat.getByRole("textbox").fill("two espressos and a water");
+    await chat.getByRole("textbox").press("Enter");
+    const confirm = chat.locator("[data-chat-confirm]");
+    await expect(confirm).toContainText("Table 2");
+    await expect(confirm).toContainText("Espresso");
+    expect(sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${phone}'`)).toBe("0");
+
+    // A card's + adds one more, and the confirm card follows the cart.
+    await chat.locator("[data-chat-item]").filter({ hasText: "Water" }).first().getByRole("button", { name: "+ Water" }).click();
+    await expect(confirm).toContainText("2× Water");
+
+    await chat.locator("[data-chat-confirm-button]").click();
+    await expect(chat.locator("[data-chat-placed]")).toBeVisible();
+    await expect.poll(() => sql(`select coalesce(sum(oi.qty), 0) from order_items oi join orders o on o.id = oi.order_id join customers c on c.id = o.customer_id where c.phone = '${phone}'`)).toBe("4");
+  } finally {
+    sql(`update settings set voice_enabled = false where id = 1`);
+    // Out of the counter's queue, so later tests accept their own orders.
+    sql(`update orders set status = 'rejected' where customer_id in (select id from customers where phone = '${phone}') and status = 'new'`);
+  }
+});
