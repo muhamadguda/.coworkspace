@@ -245,6 +245,7 @@ export const dict = {
   "err.cannot_demote_self": ["مينفعش تشيل صلاحية المالك من نفسك.", "You can't remove your own owner access."],
   "err.bad_password": ["الباسورد الحالي غلط.", "Current password is wrong."],
   "err.booking_not_startable": ["الحجز ده اتلغى أو اتبدأ أو لأوضة تانية. ابدأ من غير الحجز.", "That booking was cancelled, already started, or is for another room. Start without it."],
+  "err.order_item_sold_out": ["صنف في الطلب ده خلص أو اتقفل. شغّله تاني أو ارفض الطلب.", "An item in this order is sold out or turned off. Turn it back on, or reject the order."],
   "err.not_your_shift": ["المالك بس يقدر يقفل وردية حد تاني.", "Only the owner can end someone else's shift."],
   "err.has_debt_payments": ["الزيارة دي اتسدد عليها آجل. مينفعش تتفتح.", "Debt was already paid on this bill; it can't be reopened."],
   "err.bill_not_closed": ["الزيارة مش مقفولة.", "This bill isn't closed."],

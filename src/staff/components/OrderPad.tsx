@@ -6,8 +6,8 @@ import { round2 } from "@/lib/billing";
 import type { MenuItem } from "@/lib/types";
 import { Button, Input, Pill, SearchInput, Sheet, cx, useToast } from "@/components/ui";
 import { matchesSearch } from "@/lib/search";
-import { rpc } from "@/lib/supabase";
 import { padItems, type BillMenu } from "@/lib/padMenu";
+import { fetchBillMenu } from "../padMenuCache";
 import { dispatch, uuid } from "../store";
 import { useSnap } from "../hooks";
 import type { ItemInput } from "../reducer";
@@ -28,7 +28,8 @@ export function OrderPad({ billId, customerId, placeId, title, open, onClose }: 
   const [full, setFull] = useState(false);
   useEffect(() => {
     let alive = true;
-    rpc<BillMenu>("staff_menus_for", { p_customer: customerId, p_place: placeId })
+    // Offline: the menu this device last got for this customer here, so prices still match the server.
+    fetchBillMenu(customerId, placeId)
       .then((r) => alive && setMenu(r))
       .catch(() => alive && setMenu(null));
     return () => {

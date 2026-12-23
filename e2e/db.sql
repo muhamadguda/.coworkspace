@@ -992,4 +992,66 @@ begin
   raise notice 'room and booking tests: all passed';
 end $rooms$;
 
+-- Orders: one bill when two counters open it offline; prices follow a moved bill; sold-out orders and QR after checkout.
+do $orders$
+declare uid uuid; item uuid; v_price numeric; menu uuid; m jsonb; mona uuid; c1 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); b2 uuid := gen_random_uuid();
+  o1 uuid := gen_random_uuid(); oq uuid := gen_random_uuid(); r jsonb; ok boolean; tbl uuid; tok text; code text; c2 uuid := gen_random_uuid(); bt uuid := gen_random_uuid();
+begin
+  select user_id into uid from staff_profiles where role = 'owner' and active limit 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  select mi.id, mi.price into item, v_price from menu_items mi where mi.active and mi.public and mi.available and mi.options = '[]'::jsonb and mi.price > 5
+    and not exists (select 1 from custom_menu_items ci where ci.menu_item_id = mi.id) order by mi.sort limit 1;
+
+  -- 10. Second counter's offline bill joins the first; its order lands on the real bill.
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c1, 'phone', '01079990001')));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b1, 'customer_id', c1)));
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', b2, 'customer_id', c1)));
+  assert (r->>'merged')::boolean and (r->>'bill_id')::uuid = b1, format('second bill joins the first: %s', r);
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'staff_order', 'payload', jsonb_build_object('bill_id', b2, 'order_id', o1,
+    'items', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'menu_item_id', item, 'qty', 1, 'options', '[]'::jsonb)))));
+  assert (select bill_id from orders where id = o1) = b1, 'order on the second device''s bill lands on the real one';
+
+  -- 7. Move that bill to a customer with a custom price: the item follows their price.
+  insert into custom_menus (name_ar, name_en) values ('خاص', 'Move test menu') returning id into menu;
+  insert into custom_menu_items (menu_id, menu_item_id, price) values (menu, item, 2);
+  m := owner_add_member('menu', menu, '01079990002', 'Mover');
+  select id into mona from customers where phone = '01079990002';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', b1, 'customer_id', mona)));
+  assert (select unit_price from order_items where order_id = o1) = 2, 'moved bill takes the new customer''s price';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'move_bill_to_customer', 'payload', jsonb_build_object('bill_id', b1, 'customer_id', c1)));
+  assert (select unit_price from order_items where order_id = o1) = v_price, 'and back to the regular price';
+
+  -- 12. A customer order with a sold-out item is not accepted.
+  perform set_config('role', 'postgres', true);
+  insert into orders (id, customer_id, source, status, note) values (oq, c1, 'menu', 'new', '');
+  insert into order_items (id, order_id, menu_item_id, name_ar, name_en, unit_price, qty) values (gen_random_uuid(), oq, item, 'x', 'x', v_price, 1);
+  update menu_items set available = false where id = item;
+  perform set_config('role', 'authenticated', true);
+  begin
+    perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'accept_order', 'payload', jsonb_build_object('order_id', oq)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'order_item_sold_out'; end;
+  assert ok, 'sold-out order not accepted';
+  perform set_config('role', 'postgres', true);
+  update menu_items set available = true where id = item;
+  perform set_config('role', 'authenticated', true);
+
+  -- 8. Checked out at a table a moment ago: no new bill from its QR code.
+  select id, qr_token into tbl, tok from places where kind = 'table' and active limit 1;
+  r := staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'ensure_customer', 'payload', jsonb_build_object('id', c2, 'phone', '01079990003')));
+  code := r->>'code';
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'open_bill', 'payload', jsonb_build_object('id', bt, 'customer_id', c2, 'place_id', tbl)));
+  perform staff_op9(jsonb_build_object('id', gen_random_uuid(), 'type', 'checkout', 'payload', jsonb_build_object('bill_id', bt, 'payments', '[]'::jsonb, 'pay_later', 0)));
+  perform set_config('role', 'anon', true);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  begin
+    perform customer_place_order2(gen_random_uuid(), tok, '01079990003', code, '', jsonb_build_array(jsonb_build_object('menu_item_id', item, 'qty', 1)), '', false);
+    ok := false;
+  exception when others then ok := sqlerrm = 'checked_out'; end;
+  assert ok, 'no new QR order right after checking out there';
+  perform set_config('role', 'postgres', true);
+  raise notice 'order tests: all passed';
+end $orders$;
+
 rollback;
