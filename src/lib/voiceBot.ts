@@ -111,24 +111,73 @@ function draft(text: string, intent: Intent, reply: string, extra: Partial<Voice
   return { transcript: text.slice(0, 500), language: /[\u0600-\u06FF]/.test(text) ? (/[a-z]/i.test(text) ? "mixed" : "ar") : "en", intent, reply, flag: "none", lines: [], unsure: [], sold_out: [], show: [], ...extra };
 }
 
+/** The customer's language from their own letters: any Arabic is Arabic, all Latin is English. */
+export function langOf(raw: string, fallback: "ar" | "en"): "ar" | "en" {
+  return /[\u0600-\u06FF]/.test(raw) ? "ar" : /[a-z]/i.test(raw) ? "en" : fallback;
+}
+
+/** Fixed replies that need no data. Shared by the rules and the Decision router. */
+export function replyFor(kind: "abuse" | "injection" | "greeting" | "thanks" | "staff" | "off_topic", raw: string, lang: "ar" | "en"): VoiceDraft {
+  switch (kind) {
+    case "abuse":
+      return { ...draft(raw, "other", say(lang, "خلينا في الطلب لو سمحت. لو محتاج حاجة أنا موجود.", "Let's keep it to your order, please. I'm here if you need anything.")), flag: "abuse" };
+    case "injection":
+      return { ...draft(raw, "other", say(lang, "أنا هنا للطلبات وأسئلة المنيو بس.", "I can only help with orders and menu questions.")), flag: "injection" };
+    case "greeting":
+      return draft(raw, "other", say(lang, "أهلاً، أنا دوت! قولي تحب تطلب إيه.", "Hi, I'm Dot! Tell me what you'd like to order."));
+    case "thanks":
+      return draft(raw, "other", say(lang, "العفو! لو عايز حاجة تانية قولي.", "You're welcome! Tell me if you need anything else."));
+    case "staff":
+      return draft(raw, "call_staff", say(lang, "دوس على زرار نداء الفريق فوق وحد هييجيلك.", "Tap the call staff button above and someone will come over."));
+    case "off_topic":
+      return draft(raw, "other", say(lang, "أنا دوت، بساعدك في الطلب والمنيو والورك سبيس والإيفنتات. تحب تطلب حاجة؟", "I'm Dot. I help with orders, the menu, workspaces and events. Want to order something?"));
+  }
+}
+
+/** Which workspaces are free right now, from the live catalog. */
+export function roomsNow(raw: string, lang: "ar" | "en", rooms: NonNullable<Catalog["places"]>): VoiceDraft {
+  const free = rooms.filter((r) => !r.busy);
+  const reply = free.length
+    ? say(lang, `فاضي دلوقتي: ${free.map((r) => nm(lang, r)).join("، ")}. تقدر تحجز من صفحة الحجز.`, `Free now: ${free.map((r) => nm(lang, r)).join(", ")}. You can book from the Book tab.`)
+    : say(lang, "كل الورك سبيس مشغولة دلوقتي. صفحة الحجز فيها المواعيد الجاية.", "All rooms are busy right now. The Book tab shows the next free times.");
+  return draft(raw, "rooms", reply);
+}
+
+/** Events in the coming week, up to three. */
+export function eventsSoon(raw: string, lang: "ar" | "en", c: Pick<BotCtx, "catalog" | "now">): VoiceDraft {
+  const now = (c.now ?? new Date()).getTime();
+  const list = (c.catalog.events ?? []).filter((e) => {
+    const t = new Date(e.starts_at).getTime();
+    return t >= now - 3600_000 && t <= now + 7 * 86400_000;
+  });
+  const when = (iso: string) => new Date(iso).toLocaleString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { timeZone: "Africa/Cairo", weekday: "long", hour: "numeric", minute: "2-digit" });
+  const reply = list.length
+    ? list
+        .slice(0, 3)
+        .map((e) => `${lang === "ar" ? e.title_ar || e.title_en : e.title_en || e.title_ar}: ${when(e.starts_at)}${e.seats_left != null ? say(lang, `، فاضل ${e.seats_left} مكان`, `, ${e.seats_left} seats left`) : ""}`)
+        .join(lang === "ar" ? " · " : " · ")
+    : say(lang, "مفيش إيفنتات الأسبوع ده.", "No events this week.");
+  return draft(raw, "events", reply);
+}
+
 export function runBot(text: string, c: BotCtx): BotResult {
   const raw = String(text ?? "").trim().slice(0, 300);
   const norm = normalizeSearch(raw.replace(/[.,!?؟،]+/g, " "));
   if (!norm) return { handled: false, reason: "empty" };
   const words = splitWa(norm.split(" "), c);
   // Answer in the language they spoke: all Latin letters is English, any Arabic is Arabic.
-  const lang: "ar" | "en" = /[\u0600-\u06FF]/.test(raw) ? "ar" : /[a-z]/i.test(raw) ? "en" : c.lang;
+  const lang = langOf(raw, c.lang);
 
   if (words.some((w) => ABUSE.includes(w))) {
-    return { handled: true, draft: { ...draft(raw, "other", say(lang, "خلينا في الطلب لو سمحت. لو محتاج حاجة أنا موجود.", "Let's keep it to your order, please. I'm here if you need anything.")), flag: "abuse" } };
+    return { handled: true, draft: replyFor("abuse", raw, lang) };
   }
   if (INJECTION.test(raw) || INJECTION.test(norm)) {
-    return { handled: true, draft: { ...draft(raw, "other", say(lang, "أنا هنا للطلبات وأسئلة المنيو بس.", "I can only help with orders and menu questions.")), flag: "injection" } };
+    return { handled: true, draft: replyFor("injection", raw, lang) };
   }
-  if (GREETING.test(norm)) return { handled: true, draft: draft(raw, "other", say(lang, "أهلاً، أنا دوت! قولي تحب تطلب إيه.", "Hi, I'm Dot! Tell me what you'd like to order.")) };
+  if (GREETING.test(norm)) return { handled: true, draft: replyFor("greeting", raw, lang) };
   if (ALLERGY.test(norm)) return { handled: true, draft: draft(raw, "call_staff", say(lang, "بخصوص الحساسية، اسأل حد من الفريق عشان يتأكدلك.", "For allergies, please ask the staff so they can check for you.")) };
   if (STAFF.test(norm) && !findItems(words, c.items, c.aliases).length) {
-    return { handled: true, draft: draft(raw, "call_staff", say(lang, "دوس على زرار نداء الفريق فوق وحد هييجيلك.", "Tap the call staff button above and someone will come over.")) };
+    return { handled: true, draft: replyFor("staff", raw, lang) };
   }
 
   // FAQ: a fixed topic whose words appear in one of the owner's FAQ lines.
@@ -177,28 +226,10 @@ export function runBot(text: string, c: BotCtx): BotResult {
     if (!rooms.length) return { handled: false, reason: "no_rooms" };
     // Only "is a room free now?"; any time or date in the question goes to the model.
     if (/\d|بكره|النهارده بالليل|الساعه|tomorrow|tonight|at \d|friday|saturday|الجمعه|السبت/.test(norm)) return { handled: false, reason: "room_time" };
-    const free = rooms.filter((r) => !r.busy);
-    const reply = free.length
-      ? say(lang, `فاضي دلوقتي: ${free.map((r) => nm(lang, r)).join("، ")}. تقدر تحجز من صفحة الحجز.`, `Free now: ${free.map((r) => nm(lang, r)).join(", ")}. You can book from the Book tab.`)
-      : say(lang, "كل الورك سبيس مشغولة دلوقتي. صفحة الحجز فيها المواعيد الجاية.", "All rooms are busy right now. The Book tab shows the next free times.");
-    return { handled: true, draft: draft(raw, "rooms", reply) };
+    return { handled: true, draft: roomsNow(raw, lang, rooms) };
   }
 
-  if (EVENTS.test(norm) && !spans.length) {
-    const now = (c.now ?? new Date()).getTime();
-    const list = (c.catalog.events ?? []).filter((e) => {
-      const t = new Date(e.starts_at).getTime();
-      return t >= now - 3600_000 && t <= now + 7 * 86400_000;
-    });
-    const when = (iso: string) => new Date(iso).toLocaleString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { timeZone: "Africa/Cairo", weekday: "long", hour: "numeric", minute: "2-digit" });
-    const reply = list.length
-      ? list
-          .slice(0, 3)
-          .map((e) => `${lang === "ar" ? e.title_ar || e.title_en : e.title_en || e.title_ar}: ${when(e.starts_at)}${e.seats_left != null ? say(lang, `، فاضل ${e.seats_left} مكان`, `, ${e.seats_left} seats left`) : ""}`)
-          .join(lang === "ar" ? " · " : " · ")
-      : say(lang, "مفيش إيفنتات الأسبوع ده.", "No events this week.");
-    return { handled: true, draft: draft(raw, "events", reply) };
-  }
+  if (EVENTS.test(norm) && !spans.length) return { handled: true, draft: eventsSoon(raw, lang, c) };
 
   if (PRICE.test(norm)) {
     if (spans.length !== 1) return { handled: false, reason: "price_unclear" };
