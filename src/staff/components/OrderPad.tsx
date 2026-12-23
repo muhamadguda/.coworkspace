@@ -1,32 +1,80 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { isTakeaway } from "@/lib/takeaway";
 import { useI18n } from "@/lib/i18n";
 import { round2 } from "@/lib/billing";
 import type { MenuItem } from "@/lib/types";
-import { Button, Input, Pill, Sheet, cx, useToast } from "@/components/ui";
+import { Button, Input, Pill, SearchInput, Sheet, VipCrown, cx, useToast } from "@/components/ui";
+import { PadVoice, type PadAdd } from "./PadVoice";
+import { matchesSearch } from "@/lib/search";
+import { padItems, type BillMenu } from "@/lib/padMenu";
+import { fetchBillMenu } from "../padMenuCache";
 import { dispatch, uuid } from "../store";
 import { useSnap } from "../hooks";
 import type { ItemInput } from "../reducer";
 
-type Line = ItemInput & { key: string };
+const PLAIN_MENU: BillMenu = { exclusive: false, items: [] };
 
-/** Staff adds items straight onto an open bill (accepted immediately). */
-export function OrderPad({ billId, title, open, onClose }: { billId: string; title: string; open: boolean; onClose: () => void }) {
+type Line = ItemInput & { key: string; unit_price: number };
+
+/**
+ * Staff adds items straight onto an open bill (accepted immediately).
+ * The pad shows the menu of the bill's customer at the bill's place: someone with their own custom menu
+ * gets only that (staff can open the full menu), and every item shows the price they pay.
+ */
+export function OrderPad({ billId, customerId, placeId, title, open, onClose }: { billId: string; customerId: string; placeId: string | null; title: string; open: boolean; onClose: () => void }) {
   const { t, n, money, lang } = useI18n();
   const toast = useToast();
   const snap = useSnap();
-  const cats = snap.categories.filter((c) => c.active);
-  const [cat, setCat] = useState<string>(cats[0]?.id ?? "");
+  // undefined = still loading; null = couldn't load (offline): regular menu, the server still charges their price.
+  const [fetched, setMenu] = useState<BillMenu | null | undefined>(undefined);
+  const [full, setFull] = useState(false);
+  // A takeaway bill at the counter has no custom menu: the regular menu, online or not.
+  const plain = !placeId && isTakeaway(snap.customers.find((c) => c.id === customerId));
+  useEffect(() => {
+    let alive = true;
+    if (plain) return;
+    // Offline: the menu this device last got for this customer here, so prices still match the server.
+    fetchBillMenu(customerId, placeId)
+      .then((r) => alive && setMenu(r))
+      .catch(() => alive && setMenu(null));
+    return () => {
+      alive = false;
+    };
+  }, [customerId, placeId, plain]);
+  const menu: BillMenu | null | undefined = plain ? PLAIN_MENU : fetched;
+  const loading = menu === undefined;
+  const custom = !!menu?.exclusive;
+  const menuItems = useMemo(() => padItems(snap.items, menu ?? null, full), [snap.items, menu, full]);
+  const cats = snap.categories.filter((c) => c.active && menuItems.some((i) => i.category_id === c.id));
+  const [pickedCat, setCat] = useState<string>("");
+  const cat = cats.some((c) => c.id === pickedCat) ? pickedCat : (cats[0]?.id ?? "");
   const [lines, setLines] = useState<Line[]>([]);
   const [picking, setPicking] = useState<MenuItem | null>(null);
   const [sel, setSel] = useState<Record<string, string>>({});
-  const items = useMemo(() => snap.items.filter((i) => i.active && i.category_id === cat), [snap.items, cat]);
-  const total = round2(lines.reduce((a, l) => a + l.qty * (snap.items.find((i) => i.id === l.menu_item_id)?.price ?? 0), 0));
+  const [q, setQ] = useState("");
+  const searching = !!q.trim();
+  const items = loading ? [] : menuItems.filter((i) => (searching ? cats.some((c) => c.id === i.category_id) && matchesSearch(q, i.name_ar, i.name_en) : i.category_id === cat));
+  // Lines keep the price shown when they were added, so switching to the full menu changes nothing on them.
+  const total = round2(lines.reduce((a, l) => a + l.qty * l.unit_price, 0));
 
   function addLine(item: MenuItem, options: { group_id: string; choice_id: string }[]) {
     const key = `${item.id}|${options.map((o) => o.choice_id).join(",")}`;
-    setLines((ls) => (ls.some((l) => l.key === key) ? ls.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { key, menu_item_id: item.id, qty: 1, options, note: "" }]));
+    setLines((ls) => (ls.some((l) => l.key === key) ? ls.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { key, menu_item_id: item.id, qty: 1, options, note: "", unit_price: item.price }]));
+  }
+
+  function addLines(add: PadAdd[]) {
+    setLines((ls) => {
+      const next = ls.slice();
+      for (const a of add) {
+        const key = `${a.item.id}|${a.options.map((o) => o.choice_id).join(",")}`;
+        const i = next.findIndex((l) => l.key === key);
+        if (i >= 0) next[i] = { ...next[i], qty: Math.min(50, next[i].qty + a.qty) };
+        else next.push({ key, menu_item_id: a.item.id, qty: Math.min(50, a.qty), options: a.options, note: "", unit_price: a.item.price });
+      }
+      return next;
+    });
   }
 
   function tap(item: MenuItem) {
@@ -58,14 +106,24 @@ export function OrderPad({ billId, title, open, onClose }: { billId: string; tit
       open={open}
       onClose={onClose}
       wide
-      title={`${t("o.addItems")} · ${title}`}
+      title={<>{`${t("o.addItems")} · ${title}`} <VipCrown c={snap.customers.find((c) => c.id === (snap.aliases?.[customerId] ?? customerId))} /></>}
       footer={
         <Button variant="accent" size="lg" disabled={!lines.length} onClick={submit}>
           {t("o.addToBill")} · <span className="num">{money(total)}</span>
         </Button>
       }
     >
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      {custom ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-s-4 border-accent ps-3">
+          <span id="order-pad-custom" className="text-sm font-semibold">{full ? t("o.fullMenuShown") : t("o.customMenuShown")}</span>
+          <Button id="order-pad-full" size="sm" variant="ghost" onClick={() => setFull((v) => !v)}>{full ? t("o.showCustomMenu") : t("o.showFullMenu")}</Button>
+        </div>
+      ) : null}
+      {menu === null ? <p className="text-sm text-muted">{t("o.customMenuOffline")}</p> : null}
+      {loading ? <p className="text-sm text-muted">{t("common.loading")}</p> : null}
+      <SearchInput id="order-pad-search" value={q} onChange={setQ} />
+      {!loading ? <PadVoice items={menuItems} onAdd={addLines} onPick={tap} /> : null}
+      <div id="order-pad-cats" className={cx("flex gap-1.5 overflow-x-auto pb-1 shrink-0", searching && "hidden")}>
         {cats.map((c) => (
           <button key={c.id} type="button" onClick={() => setCat(c.id)} className={cx("h-10 px-3 shrink-0 rounded-[2px] border-2 font-semibold text-sm", cat === c.id ? "bg-strong text-bg border-strong" : "bg-surface border-line")}>
             {n(c)}
@@ -83,6 +141,7 @@ export function OrderPad({ billId, title, open, onClose }: { billId: string; tit
           </button>
         ))}
       </div>
+      {searching && !items.length ? <p className="text-sm text-muted">{t("common.noMatch", { q: q.trim() })}</p> : null}
       {lines.length ? (
         <ul className="grid gap-1.5 border-t-2 border-line pt-3">
           {lines.map((l) => (

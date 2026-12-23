@@ -25,7 +25,7 @@ test("QR order reaches the counter, gets accepted, and lands on the bill", async
   await customer.getByRole("button", { name: /Review order/ }).click();
   await customer.locator("#order-phone").fill(phone);
   await customer.getByRole("button", { name: /Send order/ }).click();
-  await expect(customer.getByText("Your order reached the counter")).toBeVisible();
+  await expect(customer.getByText("The order is on its way to you").first()).toBeVisible();
   await expect.poll(() => sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${phone}' and o.status = 'new'`)).toBe("1");
 
   const staff = await browser.newPage();
@@ -39,7 +39,7 @@ test("QR order reaches the counter, gets accepted, and lands on the bill", async
   // The customer's bill page shows it, using their code.
   const code = sql(`select code from customers where phone = '${phone}'`);
   // Their phone and code were saved when they ordered, so the bill loads by itself.
-  expect(code).toMatch(/^\d{4,6}$/);
+  expect(code).toMatch(/^\d{6}$/);
   await customer.goto("/menu?tab=bill");
   await expect(customer.getByText("60 EGP").first()).toBeVisible({ timeout: 20_000 });
 });
@@ -82,4 +82,53 @@ test("events page: sign up, seats go down, offers opt-in is saved", async ({ pag
   expect(sql(`select offers_opt_in from customers where phone = '${phone}'`)).toBe("t");
   expect(sql(`select seats from event_signups s join customers c on c.id = s.customer_id where c.phone = '${phone}'`)).toBe("2");
   sql(`delete from event_signups where event_id = '${id}'; delete from events where id = '${id}'`);
+});
+
+test("menu search finds items in Arabic or English and says when nothing matches", async ({ page }) => {
+  const token = sql(`select qr_token from places where name_en = 'Table 1'`);
+  await english(page);
+  await page.goto(`/menu?t=${token}`);
+  const search = page.locator("#menu-search");
+  await expect(search).toBeVisible();
+  await search.fill("قهوه");
+  await expect(page.getByRole("button", { name: "Add Turkish coffee" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Latte" })).toHaveCount(0);
+  await search.fill("ICED");
+  await expect(page.getByRole("button", { name: "Add Iced latte" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Tea" })).toHaveCount(0);
+  await search.fill("zzzz");
+  await expect(page.getByText("No results for “zzzz”")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByRole("button", { name: "Add Latte" })).toBeVisible();
+});
+
+test("assistant: no bar while off; with the switch on the chat opens, and without a Google key the server stays off", async ({ page, request }) => {
+  await english(page);
+  await page.goto("/menu");
+  await expect(page.getByRole("button", { name: "Add Water" })).toBeVisible();
+  await expect(page.locator("[data-voice-mic]")).toHaveCount(0);
+  await expect(page.locator("[data-assistant-bar]")).toHaveCount(0);
+
+  sql(`update settings set voice_enabled = true where id = 1`);
+  try {
+    await page.reload();
+    await expect(page.locator("[data-assistant-bar]")).toBeVisible();
+    await expect(page.locator("[data-voice-mic]")).toBeVisible();
+    await page.locator("[data-assistant-bar]").click();
+    const chat = page.locator("[data-assistant-chat]");
+    await expect(chat).toBeVisible();
+    await chat.getByRole("textbox").fill("two waters");
+    await chat.getByRole("button", { name: "Send" }).click();
+    await expect(chat.locator("[data-chat-me]")).toHaveText("two waters");
+    // No key in CI: the assistant says it's off instead of answering.
+    await expect(chat.getByText("The assistant is off right now.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(chat).toHaveCount(0);
+    const res = await request.post("/api/voice", { headers: { origin: new URL(page.url()).origin }, multipart: { audio: { name: "clip", mimeType: "audio/webm", buffer: Buffer.alloc(4000) } } });
+    // CI has no GEMINI_API_KEY: the route refuses before any model call.
+    expect(res.status()).toBe(503);
+    expect((await res.json()).reason).toBe("off");
+  } finally {
+    sql(`update settings set voice_enabled = false where id = 1`);
+  }
 });

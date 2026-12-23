@@ -18,6 +18,9 @@ export type Settings = {
   billing_step_minutes: number;
   grace_minutes: number;
   day_rollover_hour: number;
+  /** Shop hours, Cairo "HH:MM"; both empty = open all day. A close before the open is after midnight. */
+  open_time?: string | null;
+  close_time?: string | null;
   booking_warning_minutes: number;
   staff_discount_max_percent: number;
   staff_discount_max_amount: number;
@@ -27,6 +30,18 @@ export type Settings = {
   wifi_ssid?: string;
   wifi_password?: string;
   instapay_link?: string;
+  /** VIP: % off time and % off food & drinks, shop-wide (a customer can have their own). */
+  vip_time_pct?: number;
+  vip_fnb_pct?: number;
+  /** Voice ordering: owner switch (off by default), FAQ text and free-tier limits. */
+  voice_enabled?: boolean;
+  voice_faq?: string;
+  voice_rpm?: number;
+  voice_rpd?: number;
+  voice_cap_usd?: number;
+  voice_nudges?: boolean;
+  voice_live_enabled?: boolean;
+  voice_live_seconds?: number;
   updated_at?: string;
 };
 
@@ -42,7 +57,7 @@ export type Place = {
   busy?: boolean;
 };
 
-export type Mode = { id: string; name_ar: string; name_en: string; hourly_rate: number; sort: number; active: boolean; place_scope?: "room" | "area" | "all" };
+export type Mode = { id: string; name_ar: string; name_en: string; hourly_rate: number; sort: number; active: boolean; place_scope?: "room" | "area" | "all"; staff_only?: boolean };
 
 export type Category = { id: string; name_ar: string; name_en: string; sort: number; active: boolean };
 
@@ -68,6 +83,11 @@ export type MenuItem = {
   stock_qty?: number;
   low_stock_at?: number;
   stock_auto_off?: boolean;
+  count_at_handoff?: boolean;
+  /** Set when the owner deleted an item that old bills still use: hidden everywhere, kept for history. */
+  archived_at?: string | null;
+  /** Spoken names for voice ordering, comma separated. */
+  aliases?: string;
 };
 
 export type BundlePlan = { id: string; name_ar: string; name_en: string; hours: number; price: number; valid_days: number; mode_id: string | null; active?: boolean; sort?: number };
@@ -99,6 +119,10 @@ export type Customer = {
   outstanding: number;
   created_at?: string;
   offers_opt_in?: boolean;
+  /** VIP: crown on the name, automatic discount at checkout. Own rates are null = the shop's. */
+  vip?: boolean;
+  vip_time_pct?: number | null;
+  vip_fnb_pct?: number | null;
 };
 
 export type Session = {
@@ -133,12 +157,15 @@ export type Bill = {
   room_fee_share: number;
   items_total: number | null;
   subtotal: number | null;
-  discount_kind: "amount" | "percent" | null;
+  discount_kind: "amount" | "percent" | "vip" | null;
   discount_value: number | null;
   discount_amount: number;
   discount_reason: string | null;
   total: number | null;
   pay_later: number;
+  /** VIP lines of the discount, when VIP was the discount that applied. */
+  vip_time_off?: number;
+  vip_fnb_off?: number;
 };
 
 export type OrderStatus = "new" | "accepted" | "served" | "rejected" | "cancelled";
@@ -155,6 +182,7 @@ export type Order = {
   accepted_at: string | null;
   served_at: string | null;
   cancel_reason: string | null;
+  cancelled_at?: string | null;
 };
 
 export type ChosenOption = { group_id: string; choice_id: string; group_ar: string; group_en: string; choice_ar: string; choice_en: string };
@@ -218,6 +246,39 @@ export type CashOut = { id: string; business_day: string; amount: number; reason
 
 export type StaffProfile = { user_id: string; phone: string; name: string; role: Role; active: boolean; created_at?: string };
 
+/** Counted at a till's open and close: {menu_item_id: qty}. */
+export type TillCounts = Record<string, number>;
+export type TillTotals = { cash: number; instapay: number; vf_cash: number; debt_in: number; pay_later: number; bills: number; cash_out: number; expected: number };
+/** One person's turn at the counter. Closed = handed off; received = the next person confirmed it. */
+export type Till = {
+  id: string;
+  business_day: string;
+  opened_by: string;
+  opened_at: string;
+  opening_cash: number;
+  opening_counts: TillCounts;
+  from_till: string | null;
+  shift_id: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  closing_cash: number | null;
+  closing_counts: TillCounts | null;
+  system_counts: TillCounts | null;
+  expected_cash: number | null;
+  totals: TillTotals | null;
+  close_note: string;
+  handed_to: string | null;
+  received_at: string | null;
+  received_by: string | null;
+  received_cash: number | null;
+  received_counts: TillCounts | null;
+  receive_note: string;
+  mismatch: boolean;
+};
+export type TeamMember = { user_id: string; name: string; role: Role };
+/** My planned shift now (or starting within 3 hours). Times are Cairo HH:MM:SS; *_at are instants. */
+export type MyShift = { id: string; day: string; starts: string; ends: string; status: string; clock_in: string | null; clock_out: string | null; start_at: string; end_at: string };
+
 export type Snapshot = {
   server_time: string;
   business_day: string;
@@ -248,7 +309,15 @@ export type Snapshot = {
   visits?: Record<string, number>;
   happy_hours?: HappyHour[];
   staff_calls?: StaffCall[];
+  tills?: Till[];
+  till_totals?: TillTotals | null;
+  team?: TeamMember[];
+  my_shift?: MyShift | null;
+  next_shift?: { user_id: string; start_at: string } | null;
 };
+
+export type ExpenseCategory = "rent" | "salaries" | "utilities" | "internet" | "supplies" | "maintenance" | "marketing" | "other";
+export type Expense = { id: string; business_day: string; category: ExpenseCategory; amount: number; method: "cash" | "instapay" | "vodafone" | "bank" | "other"; note: string; created_at: string };
 
 export type StaffCall = { id: string; place_id: string; reason: "help" | "water" | "bill"; created_at: string; handled_at: string | null; handled_by: string | null };
 
@@ -268,7 +337,7 @@ export type PublicEvent = {
 };
 
 export type Catalog = {
-  settings: Pick<Settings, "venue_name" | "venue_address" | "venue_whatsapp" | "min_session_minutes" | "billing_step_minutes" | "grace_minutes" | "day_rollover_hour">;
+  settings: Pick<Settings, "venue_name" | "venue_address" | "venue_whatsapp" | "min_session_minutes" | "billing_step_minutes" | "grace_minutes" | "day_rollover_hour" | "open_time" | "close_time">;
   categories: Category[];
   items: MenuItem[];
   modes: Mode[];

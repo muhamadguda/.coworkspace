@@ -5,7 +5,8 @@ import { useErrorText, useI18n } from "@/lib/i18n";
 import { errorCode, rpc } from "@/lib/supabase";
 import { isValidPhone, normalizePhone } from "@/lib/phone";
 import type { Role, StaffProfile } from "@/lib/types";
-import { Button, Card, Field, Input, Pill, SectionTitle, Segmented, Sheet, cx, useToast } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, Pill, SearchInput, SectionTitle, Segmented, Sheet, cx, useToast } from "@/components/ui";
+import { SEARCH_MIN, matchesSearch } from "@/lib/search";
 import { refresh } from "../store";
 import { useOnline, useSnap } from "../hooks";
 
@@ -17,6 +18,8 @@ export function TeamAdmin() {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [resetting, setResetting] = useState<StaffProfile | null>(null);
+  const [q, setQ] = useState("");
+  const shown = snap.staff.filter((s) => matchesSearch(q, s.name, s.phone));
 
   async function update(s: StaffProfile, patch: Partial<StaffProfile>) {
     try {
@@ -32,8 +35,10 @@ export function TeamAdmin() {
     <div className="grid gap-4">
       {!online ? <p className="text-busy font-semibold">{t("m.onlineOnly")}</p> : null}
       <SectionTitle action={<Button variant="accent" size="sm" disabled={!online} onClick={() => setAdding(true)}>{t("tm.add")}</Button>}>{t("tm.title")}</SectionTitle>
-      <Card className="divide-y-2 divide-line">
-        {snap.staff.map((s) => (
+      {snap.staff.length > SEARCH_MIN ? <SearchInput id="team-search" value={q} onChange={setQ} /> : null}
+      {snap.staff.length && !shown.length ? <Empty>{t("common.noMatch", { q: q.trim() })}</Empty> : null}
+      <Card className={cx("divide-y-2 divide-line", !shown.length && "hidden")}>
+        {shown.map((s) => (
           <div key={s.user_id} className={cx("flex flex-wrap items-center justify-between gap-2 px-3 py-2", !s.active && "opacity-60")}>
             <span className="grid">
               <span className="font-semibold">{s.name} {s.user_id === snap.me.user_id ? <Pill tone="accent">{t("tm.you")}</Pill> : null}</span>

@@ -10,10 +10,11 @@ import { refresh } from "../store";
 import { customerOrigin } from "@/lib/site";
 import { useOnline, useSnap } from "../hooks";
 import { NavSection, SectionNav } from "../SectionNav";
+import { VoiceAdmin } from "./VoiceAdmin";
 
 const SECTIONS = [
   ["set-general", "st.general"], ["set-qr", "qr.title"], ["set-modes", "st.modes"], ["set-prices", "st.roomPrices"],
-  ["set-bundles", "bu.title"], ["set-happy", "hh.title"], ["set-places", "st.places"],
+  ["set-bundles", "bu.title"], ["set-happy", "hh.title"], ["set-places", "st.places"], ["set-voice", "vo.title"],
 ] as const;
 
 export function SettingsAdmin() {
@@ -30,6 +31,7 @@ export function SettingsAdmin() {
       <NavSection id="set-bundles"><BundlePlans /></NavSection>
       <NavSection id="set-happy"><HappyHours /></NavSection>
       <NavSection id="set-places"><PlacesSettings /></NavSection>
+      <NavSection id="set-voice"><VoiceAdmin /></NavSection>
     </div>
   );
 }
@@ -72,8 +74,10 @@ function GeneralSettings() {
       venue_name: v.venue_name.trim() || "dots", venue_address: v.venue_address.trim(), venue_whatsapp: v.venue_whatsapp.trim(),
       receipt_footer_ar: v.receipt_footer_ar.trim(), receipt_footer_en: v.receipt_footer_en.trim(),
       min_session_minutes: Number(v.min_session_minutes) || 0, billing_step_minutes: Math.max(1, Number(v.billing_step_minutes) || 1),
-      grace_minutes: Number(v.grace_minutes) || 0, day_rollover_hour: Number(v.day_rollover_hour) || 0, booking_warning_minutes: Number(v.booking_warning_minutes) || 0,
+      grace_minutes: Number(v.grace_minutes) || 0,
+      open_time: v.open_time || null, close_time: v.close_time || null, day_rollover_hour: Number(v.day_rollover_hour) || 0, booking_warning_minutes: Number(v.booking_warning_minutes) || 0,
       staff_discount_max_percent: Number(v.staff_discount_max_percent) || 0, staff_discount_max_amount: Number(v.staff_discount_max_amount) || 0,
+      vip_time_pct: Math.min(100, Math.max(0, Number(v.vip_time_pct) || 0)), vip_fnb_pct: Math.min(100, Math.max(0, Number(v.vip_fnb_pct) || 0)),
       google_review_url: (v.google_review_url ?? "").trim(),
       loyalty_every: Math.min(100, Math.max(0, Math.round(Number(v.loyalty_every) || 0))),
       loyalty_reward_minutes: Math.min(1440, Math.max(0, Math.round(Number(v.loyalty_reward_minutes) || 0))),
@@ -104,6 +108,8 @@ function GeneralSettings() {
         <Field label={t("st.venueName")}><Input id="st-name" {...txt("venue_name")} /></Field>
         <Field label={t("st.whatsapp")}><Input id="st-wa" type="tel" {...txt("venue_whatsapp")} /></Field>
         <Field label={t("st.address")} className="sm:col-span-2"><Input id="st-address" {...txt("venue_address")} /></Field>
+        <Field label={t("st.openTime")} hint={t("st.hoursHint")}><Input id="st-open" type="time" value={v.open_time ?? ""} onChange={(e) => setV({ ...v, open_time: e.target.value || null })} /></Field>
+        <Field label={t("st.closeTime")}><Input id="st-close" type="time" value={v.close_time ?? ""} onChange={(e) => setV({ ...v, close_time: e.target.value || null })} /></Field>
         <Field label={t("st.footerAr")}><Input id="st-far" dir="rtl" {...txt("receipt_footer_ar")} /></Field>
         <Field label={t("st.footerEn")}><Input id="st-fen" dir="ltr" {...txt("receipt_footer_en")} /></Field>
       </fieldset>
@@ -119,6 +125,12 @@ function GeneralSettings() {
         <legend className="font-semibold mb-2">{t("st.discountCaps")}</legend>
         <Field label={t("st.maxPercent")}><Input id="st-pct" numeric {...num("staff_discount_max_percent")} /></Field>
         <Field label={t("st.maxAmount")}><Input id="st-amt" numeric {...num("staff_discount_max_amount")} /></Field>
+      </fieldset>
+      <fieldset className="grid gap-3 sm:grid-cols-3">
+        <legend className="font-semibold mb-2">{t("vip.settings")}</legend>
+        <p className="text-sm text-muted sm:col-span-3">{t("vip.settingsHint")}</p>
+        <Field label={t("vip.timePct")}><Input id="st-vip-time" numeric {...num("vip_time_pct")} /></Field>
+        <Field label={t("vip.fnbPct")}><Input id="st-vip-fnb" numeric {...num("vip_fnb_pct")} /></Field>
       </fieldset>
       <fieldset className="grid gap-3 sm:grid-cols-3">
         <legend className="font-semibold mb-2">{t("st.growth")}</legend>
@@ -282,7 +294,7 @@ function ModesSettings() {
       <div className="divide-y-2 divide-line">
         {snap.modes.map((m) => (
           <div key={m.id} className={cx("flex items-center justify-between gap-2 py-2", !m.active && "opacity-50")}>
-            <span className="grid"><span className="font-semibold">{n(m)}</span><span className="text-xs text-muted">{t(m.place_scope === "area" ? "md.areas" : m.place_scope === "all" ? "md.both" : "md.rooms")}</span></span>
+            <span className="grid"><span className="font-semibold">{n(m)}</span><span className="text-xs text-muted">{t(m.place_scope === "area" ? "md.areas" : m.place_scope === "all" ? "md.both" : "md.rooms")}{m.staff_only ? ` · ${t("md.staffOnlyShort")}` : ""}</span></span>
             <span className="flex items-center gap-2">
               <span className="num">{money(m.hourly_rate)}{t("common.perHour")}</span>
               <Button size="sm" disabled={!online} onClick={() => setEdit(m)}>{t("common.edit")}</Button>
@@ -292,7 +304,7 @@ function ModesSettings() {
       </div>
       {edit ? (
         <Sheet open onClose={() => setEdit(null)} title={edit.id ? n(edit as Mode) : t("st.newMode")} footer={<Button variant="primary" disabled={!edit.name_ar?.trim() || !edit.name_en?.trim()} onClick={async () => {
-          const row = { name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hourly_rate: Number(edit.hourly_rate) || 0, sort: Number(edit.sort) || 0, active: !!edit.active, place_scope: edit.place_scope ?? "room" };
+          const row = { name_ar: edit.name_ar!.trim(), name_en: edit.name_en!.trim(), hourly_rate: Number(edit.hourly_rate) || 0, sort: Number(edit.sort) || 0, active: !!edit.active, place_scope: edit.place_scope ?? "room", staff_only: !!edit.staff_only };
           if (await after(edit.id ? supabase().from("room_modes").update(row).eq("id", edit.id) : supabase().from("room_modes").insert(row))) setEdit(null);
         }}>{t("common.save")}</Button>}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -309,6 +321,7 @@ function ModesSettings() {
             </Field>
           </div>
           <Toggle checked={!!edit.active} onChange={(x) => setEdit({ ...edit, active: x })} label={t("st.active")} />
+          <Toggle checked={!!edit.staff_only} onChange={(x) => setEdit({ ...edit, staff_only: x })} label={t("md.staffOnly")} />
         </Sheet>
       ) : null}
     </Card>
@@ -405,7 +418,7 @@ function PrintQrs() {
   const o = customerOrigin();
   const items: { key: string; label: string; hint: string; card: QrCard | null }[] = [
     { key: "menu", label: t("qr.menu"), hint: "/menu", card: { value: `${o}/menu`, titleAr: "المنيو", titleEn: "Menu", ctaAr: "امسح واطلب", ctaEn: "Scan to order" } },
-    { key: "book", label: t("qr.book"), hint: "/menu?tab=book", card: { value: `${o}/menu?tab=book`, titleAr: "احجز أوضة", titleEn: "Book a room", ctaAr: "امسح واحجز", ctaEn: "Scan to book" } },
+    { key: "book", label: t("qr.book"), hint: "/menu?tab=book", card: { value: `${o}/menu?tab=book`, titleAr: "احجز مساحة", titleEn: "Book a space", ctaAr: "امسح واحجز", ctaEn: "Scan to book" } },
     { key: "events", label: t("qr.events"), hint: "/events", card: { value: `${o}/events`, titleAr: "الإيفنتات", titleEn: "Events", ctaAr: "امسح واحجز مكانك", ctaEn: "Scan to save your seat" } },
     { key: "wifi", label: t("wifi.title"), hint: st.wifi_ssid || t("qr.setFirst"), card: st.wifi_ssid ? wifiCard(st.wifi_ssid, st.wifi_password ?? "") : null },
     { key: "instapay", label: t("pay.title"), hint: st.instapay_link || t("qr.setFirst"), card: st.instapay_link ? { value: st.instapay_link, titleAr: "ادفع بإنستاباي", titleEn: "Pay with InstaPay", ctaAr: "امسح وحوّل", ctaEn: "Scan to pay" } : null },

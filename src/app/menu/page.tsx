@@ -4,7 +4,7 @@ import { publicMenu } from "@/lib/catalog.server";
 
 export const metadata: Metadata = {
   title: "Menu",
-  description: "Order from your table, see your bill, and book a room at dots.",
+  description: "Order from your table, see your bill, and book a space at dots.",
   alternates: { canonical: "https://www.dotswork.space/menu" },
 };
 

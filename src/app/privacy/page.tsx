@@ -19,6 +19,10 @@ const sections: { ar: [string, string[]]; en: [string, string[]] }[] = [
     en: ["Why", ["To bring your order to the right table, work out your bill, confirm your booking and give you visit rewards.", "WhatsApp offers only reach you if you opted in, and you can turn them off on your bill page."]],
   },
   {
+    ar: ["الموبايل اللي بتطلب منه", ["عشان متكتبش كودك كل مرة، موبايلك بيتربط برقمك. بنحفظ رقم عشوائي للمتصفح وبصمة بسيطة للموبايل (مقاس الشاشة، الموديل، كارت الشاشة، المنطقة الزمنية) متشفرة. بنستخدمها بس عشان محدش يطلب على حساب حد تاني، ومش بنتتبعك بيها في أي مكان تاني."]],
+    en: ["The phone you order from", ["So you don't type your code every time, your phone is tied to your number. We keep a random id for the browser and a simple hashed fingerprint of the phone (screen size, model, graphics, time zone). It's only used so nobody orders on someone else's account, and never to track you anywhere else."]],
+  },
+  {
     ar: ["مين بيشوفها", ["فريق dots بس. مش بنبيع بياناتك ولا بنديها لحد.", "البيانات متخزنة عند Supabase (فرانكفورت) والموقع شغال على Vercel. بنستخدم Vercel Analytics لعدّ الزيارات من غير كوكيز ومن غير ما نعرف إنت مين."]],
     en: ["Who sees it", ["Only the dots team. We don't sell or share your data.", "Data is stored with Supabase (Frankfurt) and the site runs on Vercel. Vercel Analytics counts visits without cookies and without knowing who you are."]],
   },
@@ -51,7 +55,7 @@ export default function PrivacyPage() {
           </section>
         ))}
       </article>
-      <p className="text-sm text-muted">Updated November 2026 · آخر تحديث نوفمبر ٢٠٢٦</p>
+      <p className="text-sm text-muted">Updated December 2026 · آخر تحديث ديسمبر ٢٠٢٦</p>
     </main>
   );
 }

@@ -105,6 +105,41 @@ Revenue and collections by method, room fees vs food and drinks, discounts, new 
 
 - A **station** is a private account, like a table or room (Station 1, Station 2…). It is not bookable and never shows publicly. The owner creates it under **Stations** and adds people by phone (one station per person).
 - Members order **on the station account** from the menu, with no room session: they toggle "Charge to Station N" and give phone **and** code. The order arrives as New like any order, with the member's name and phone in the note, and lands on the station's own open bill (never tied to a room). The counter settles that bill from Bills like any other, including pay later within the station's limit (set on the Stations screen).
-- A **custom menu** is a set of items the owner picks. People added to it by phone see it at the top of their menu (on a device that knows their phone and code). Every station has its own custom menu for its members.
+- A **custom menu** (owner, **Custom menus** page) is a set of items the owner picks, each optionally at its own **custom price** (blank = regular price). Whoever the menu applies to pays that price, on customer and counter orders alike; if several applying menus price the same item, the lowest wins.
+- People added to a custom menu by phone, and members of a station using it, see **only** their custom menus, not the regular menu (on a device that knows their phone and code). Menus that apply by place or event just add to the regular menu.
+- Station orders stop at the station's pay-later limit: a member's order is refused when what the station owes, plus its open tab, waiting orders and this order, would go over it. A limit of 0 means no cap on ordering. Counter orders are never blocked.
+- Stations pick their menu on the **Stations** page (or the regular menu). A new station no longer gets a menu of its own. Counter orders on a station's bill get its menu's prices.
 - An item marked **Only on custom menus** is hidden from the public menu; the server refuses it in any customer order unless it is on that person's menus. Staff can still add it to any bill.
-- A custom menu can also **apply to** places and groups: all tables, all rooms, all shared areas, one room/table/area (by the QR scanned, no phone needed), all stations or one station, or an event (its guests and its place, from 2 hours before it starts until it ends). When several menus match, they all show together; there is no priority.
+- A custom menu can also **apply to** places and groups: all tables, all rooms, all shared areas, one room/table/area (by the QR scanned, no phone needed), or an event (its guests and its place, from 2 hours before it starts until it ends). When several menus match, they all show together; there is no priority.
+
+## Vouchers (owner)
+
+- The owner makes codes under **Vouchers**: percent or fixed EGP, optional minimum bill, number of uses (empty = no limit) and last day.
+- Staff type the code at checkout. The server checks it and it becomes the bill's discount, with no staff discount cap. It needs internet.
+- A reopened bill gives its use back.
+
+## Expenses and profit (owner)
+
+- **Expenses**: rent, salaries, electricity and water, internet, supplies, maintenance, marketing, other, with day, method and note. Audited.
+- Reports show **profit = revenue − expenses − drawer cash outs**, by category, and in the CSV.
+
+## Station monthly statement (owner)
+
+- Stations → a station → **Monthly statement**: every line ordered on the station's account that month (with who ordered), discounts, payments, and what it owes now. Print (A4) or CSV.
+
+## Kitchen screen
+
+- `/staff/kitchen` (or **Kitchen screen** in the staff menu), same sign-in. Big tickets for every accepted order, oldest first, with a timer that turns amber at 7 minutes and red at 12.
+- Tap a line to tick it off. **Ready** serves the order (the customer gets "on its way"). A chime plays when a ticket arrives.
+- **Sections** limits a screen to some categories (a bar screen, a kitchen screen). Then the button is **Done here** and only clears it from that screen; the counter or an unfiltered screen serves it.
+
+## Recipes (stock by ingredient)
+
+- Inventory → **Ingredients**: the owner adds ingredients (g, kg, ml, l, pcs) with a warning level and cost per unit, and writes each item's recipe (how much one uses). The recipe shows cost and margin.
+- Every sale takes the recipe off; a void or cancel puts it back. When an ingredient can't cover one more, the item sells out by itself and comes back on restock (never a manual sold-out).
+- Any staff member restocks, counts or logs waste (needs internet).
+
+## Order again and favorites (customers)
+
+- The menu shows **Order the same again** with the last order from this device; one tap fills the cart.
+- ☆ on any item saves it to **Your favorites** at the top of the menu. Both live on the device only.
