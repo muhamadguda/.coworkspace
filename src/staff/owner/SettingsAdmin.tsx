@@ -10,10 +10,11 @@ import { refresh } from "../store";
 import { customerOrigin } from "@/lib/site";
 import { useOnline, useSnap } from "../hooks";
 import { NavSection, SectionNav } from "../SectionNav";
+import { VoiceAdmin } from "./VoiceAdmin";
 
 const SECTIONS = [
   ["set-general", "st.general"], ["set-qr", "qr.title"], ["set-modes", "st.modes"], ["set-prices", "st.roomPrices"],
-  ["set-bundles", "bu.title"], ["set-happy", "hh.title"], ["set-places", "st.places"],
+  ["set-bundles", "bu.title"], ["set-happy", "hh.title"], ["set-places", "st.places"], ["set-voice", "vo.title"],
 ] as const;
 
 export function SettingsAdmin() {
@@ -30,6 +31,7 @@ export function SettingsAdmin() {
       <NavSection id="set-bundles"><BundlePlans /></NavSection>
       <NavSection id="set-happy"><HappyHours /></NavSection>
       <NavSection id="set-places"><PlacesSettings /></NavSection>
+      <NavSection id="set-voice"><VoiceAdmin /></NavSection>
     </div>
   );
 }

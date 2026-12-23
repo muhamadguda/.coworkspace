@@ -30,6 +30,12 @@ export type Settings = {
   /** VIP: % off time and % off food & drinks, shop-wide (a customer can have their own). */
   vip_time_pct?: number;
   vip_fnb_pct?: number;
+  /** Voice ordering: owner switch (off by default), FAQ text and free-tier limits. */
+  voice_enabled?: boolean;
+  voice_faq?: string;
+  voice_rpm?: number;
+  voice_rpd?: number;
+  voice_cap_usd?: number;
   updated_at?: string;
 };
 
@@ -73,6 +79,8 @@ export type MenuItem = {
   stock_auto_off?: boolean;
   /** Set when the owner deleted an item that old bills still use: hidden everywhere, kept for history. */
   archived_at?: string | null;
+  /** Spoken names for voice ordering, comma separated. */
+  aliases?: string;
 };
 
 export type BundlePlan = { id: string; name_ar: string; name_en: string; hours: number; price: number; valid_days: number; mode_id: string | null; active?: boolean; sort?: number };

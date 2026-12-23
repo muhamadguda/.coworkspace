@@ -101,3 +101,22 @@ test("menu search finds items in Arabic or English and says when nothing matches
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(page.getByRole("button", { name: "Add Latte" })).toBeVisible();
 });
+
+test("voice ordering: no mic while off; with the switch on but no Google key the server stays off", async ({ page, request }) => {
+  await english(page);
+  await page.goto("/menu");
+  await expect(page.getByRole("button", { name: "Add Water" })).toBeVisible();
+  await expect(page.locator("[data-voice-mic]")).toHaveCount(0);
+
+  sql(`update settings set voice_enabled = true where id = 1`);
+  try {
+    await page.reload();
+    await expect(page.locator("[data-voice-mic]")).toBeVisible();
+    const res = await request.post("/api/voice", { headers: { origin: new URL(page.url()).origin }, multipart: { audio: { name: "clip", mimeType: "audio/webm", buffer: Buffer.alloc(4000) } } });
+    // CI has no GEMINI_API_KEY: the route refuses before any model call.
+    expect(res.status()).toBe(503);
+    expect((await res.json()).reason).toBe("off");
+  } finally {
+    sql(`update settings set voice_enabled = false where id = 1`);
+  }
+});

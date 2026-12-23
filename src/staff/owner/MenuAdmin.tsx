@@ -147,6 +147,8 @@ function ItemSheet({ item, onClose }: { item: Partial<MenuItem>; onClose: () => 
       category_id: v.category_id, name_ar: v.name_ar!.trim(), name_en: v.name_en!.trim(), desc_ar: (v.desc_ar ?? "").trim(), desc_en: (v.desc_en ?? "").trim(),
       price: Number(v.price) || 0, options: clean, available: !!v.available, active: !!v.active, sort: Number(v.sort) || 0, image_url: v.image_url ?? null,
       public: v.public !== false, track_stock: !!v.track_stock, low_stock_at: Math.max(0, Number(v.low_stock_at) || 0),
+      // Sent only when changed, so saving still works before the voice migration is live.
+      ...((v.aliases ?? "") !== (item.aliases ?? "") ? { aliases: (v.aliases ?? "").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
     };
     const ok = await save(() => (item.id ? supabase().from("menu_items").update(row).eq("id", item.id) : supabase().from("menu_items").insert(row)));
     setBusy(false);
@@ -188,6 +190,7 @@ function ItemSheet({ item, onClose }: { item: Partial<MenuItem>; onClose: () => 
         <Field label={t("m.nameEn")}><Input id="it-en" dir="ltr" value={v.name_en ?? ""} onChange={(e) => setV({ ...v, name_en: e.target.value })} /></Field>
         <Field label={t("m.descAr")}><Textarea id="it-dar" dir="rtl" rows={2} value={v.desc_ar ?? ""} onChange={(e) => setV({ ...v, desc_ar: e.target.value })} /></Field>
         <Field label={t("m.descEn")}><Textarea id="it-den" dir="ltr" rows={2} value={v.desc_en ?? ""} onChange={(e) => setV({ ...v, desc_en: e.target.value })} /></Field>
+        <Field label={t("vo.aliases")} hint={t("vo.aliasesHint")}><Input id="it-aliases" maxLength={300} value={v.aliases ?? ""} onChange={(e) => setV({ ...v, aliases: e.target.value })} /></Field>
         <Field label={t("common.price")}><Input id="it-price" numeric value={String(v.price ?? "")} onChange={(e) => setV({ ...v, price: e.target.value as unknown as number })} /></Field>
         <Field label={t("m.category")}>
           <Select id="it-cat" value={v.category_id} onChange={(e) => setV({ ...v, category_id: e.target.value })}>
