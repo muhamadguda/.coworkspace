@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeRoomFee, splitEqual, billTotals, discountWithinCap, businessDay, businessDayAt, bundleCredit, cairoInstant, happyNow, type HappyHour } from "./billing.ts";
+import { computeRoomFee, splitEqual, billTotals, discountWithinCap, businessDay, businessDayAt, bundleCredit, cairoInstant, happyNow, isUnlimitedBalance, UNLIMITED_MINUTES, type HappyHour } from "./billing.ts";
 
 const S = { min_session_minutes: 60, billing_step_minutes: 15, grace_minutes: 10 };
 const t0 = "2026-11-03T16:00:00.000Z";
@@ -175,4 +175,11 @@ test("a day closed early ends at its close", () => {
   assert.equal(businessDayAt("2026-11-04T00:00:00Z", 5, [null, { business_day: "2026-11-03", closed_at: null }]), "2026-11-03");
   // Closed twice in one night.
   assert.equal(businessDayAt("2026-11-04T01:00:00Z", 5, [...days, { business_day: "2026-11-04", closed_at: "2026-11-04T00:30:00Z" }]), "2026-11-05");
+});
+
+test("membership pass covers the whole time fee and is recognised as unlimited", () => {
+  const r = computeRoomFee({ segments: [{ mode_id: "a", rate: 30, started_at: t0, ended_at: null }], kind: "open", plannedEnd: null, end: at(9 * 60), settings: S });
+  assert.deepEqual(bundleCredit(r, UNLIMITED_MINUTES - 540, null), { minutes: r.billedMinutes, amount: r.fee });
+  assert.ok(isUnlimitedBalance(UNLIMITED_MINUTES - 100000));
+  assert.ok(!isUnlimitedBalance(1000 * 60));
 });

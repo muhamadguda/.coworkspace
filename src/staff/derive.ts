@@ -95,12 +95,19 @@ export function searchCustomers(s: Snapshot, q: string, limit = 20): Customer[] 
 export const placeName = (p: Place | undefined, lang: "ar" | "en") => (p ? (lang === "ar" ? p.name_ar : p.name_en) : "");
 
 /** Usable hour bundles of a customer, soonest to expire first. */
-export function activeBundlesOf(s: Snapshot, customerId: string, now = new Date()): CustomerBundle[] {
+export function activeBundlesOf(s: Snapshot, customerId: string, now = new Date(), placeKind?: Place["kind"]): CustomerBundle[] {
   const cid = s.aliases?.[customerId] ?? customerId;
   return (s.customer_bundles ?? [])
     .filter((b) => b.customer_id === cid && !b.voided_at && Date.parse(b.expires_at) > now.getTime() && b.minutes_total - b.minutes_used > 0.5)
-    .sort((a, b) => a.expires_at.localeCompare(b.expires_at));
+    // With a place kind, only what covers it: a pass can be for shared areas or private workspaces only.
+    .filter((b) => !placeKind || !b.place_kind || b.place_kind === placeKind)
+    // Membership passes first, then the soonest to expire.
+    .sort((a, b) => Number(!!b.unlimited) - Number(!!a.unlimited) || a.expires_at.localeCompare(b.expires_at));
 }
+
+/** What's left on a bundle: hours, or unlimited time for a membership pass. */
+export const bundleLeftText = (b: CustomerBundle, t: (k: "bu.left" | "ms.unlimited", v?: Record<string, string | number>) => string) =>
+  b.unlimited || b.minutes_total >= 1_000_000 ? t("ms.unlimited") : t("bu.left", { h: fmtHours(b.minutes_total - b.minutes_used) });
 
 export const bundleOfItem = (s: Snapshot, itemId: string) => (s.customer_bundles ?? []).find((b) => b.order_item_id === itemId);
 export const bundleUseOfSession = (s: Snapshot, sessionId: string) => (s.bundle_uses ?? []).filter((u) => u.session_id === sessionId);
