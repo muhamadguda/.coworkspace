@@ -3,7 +3,7 @@
 // and abuse words. Anything it can't fully explain is a miss, and only then the model is called.
 // Pure functions, so they run in the route, in unit tests and in the eval script.
 
-import type { Catalog, MenuItem } from "./types.ts";
+import type { Catalog, Category, MenuItem } from "./types.ts";
 import { normalizeSearch } from "./search.ts";
 import type { DraftLine, Intent, VoiceDraft } from "./voice.ts";
 
@@ -13,7 +13,7 @@ export type BotCtx = {
   allowed: Set<string>;
   aliases: Record<string, string>;
   priceOf: (id: string) => number;
-  catalog: Pick<Catalog, "places" | "events">;
+  catalog: Pick<Catalog, "places" | "events"> & { categories?: Category[] };
   faq: string;
   lang: "ar" | "en";
   now?: Date;
@@ -106,7 +106,7 @@ const say = (lang: "ar" | "en", ar: string, en: string) => (lang === "ar" ? ar :
 const nm = (lang: "ar" | "en", it: { name_ar: string; name_en: string }) => (lang === "ar" ? it.name_ar || it.name_en : it.name_en || it.name_ar);
 
 function draft(text: string, intent: Intent, reply: string, extra: Partial<VoiceDraft> = {}): VoiceDraft {
-  return { transcript: text.slice(0, 500), language: /[\u0600-\u06FF]/.test(text) ? (/[a-z]/i.test(text) ? "mixed" : "ar") : "en", intent, reply, flag: "none", lines: [], unsure: [], sold_out: [], ...extra };
+  return { transcript: text.slice(0, 500), language: /[\u0600-\u06FF]/.test(text) ? (/[a-z]/i.test(text) ? "mixed" : "ar") : "en", intent, reply, flag: "none", lines: [], unsure: [], sold_out: [], show: [], ...extra };
 }
 
 export function runBot(text: string, c: BotCtx): BotResult {
@@ -123,7 +123,7 @@ export function runBot(text: string, c: BotCtx): BotResult {
   if (INJECTION.test(raw) || INJECTION.test(norm)) {
     return { handled: true, draft: { ...draft(raw, "other", say(lang, "أنا هنا للطلبات وأسئلة المنيو بس.", "I can only help with orders and menu questions.")), flag: "injection" } };
   }
-  if (GREETING.test(norm)) return { handled: true, draft: draft(raw, "other", say(lang, "أهلاً بيك! قولي تحب تطلب إيه.", "Hi! Tell me what you'd like to order.")) };
+  if (GREETING.test(norm)) return { handled: true, draft: draft(raw, "other", say(lang, "أهلاً، أنا دوت! قولي تحب تطلب إيه.", "Hi, I'm Dot! Tell me what you'd like to order.")) };
   if (ALLERGY.test(norm)) return { handled: true, draft: draft(raw, "call_staff", say(lang, "بخصوص الحساسية، اسأل حد من الفريق عشان يتأكدلك.", "For allergies, please ask the staff so they can check for you.")) };
   if (STAFF.test(norm) && !findItems(words, c.items, c.aliases).length) {
     return { handled: true, draft: draft(raw, "call_staff", say(lang, "دوس على زرار نداء الفريق فوق وحد هييجيلك.", "Tap the call staff button above and someone will come over.")) };
@@ -142,6 +142,15 @@ export function runBot(text: string, c: BotCtx): BotResult {
   }
 
   const spans = findItems(words, c.items.filter((i) => c.allowed.has(i.id)), c.aliases);
+
+  // "What hot drinks do you have?": a category's own words, and no item named. The cards show the items.
+  if (!spans.length && c.catalog.categories?.length) {
+    const cat = matchCategory(words, c.catalog.categories);
+    if (cat) {
+      const list = c.items.filter((i) => i.category_id === cat.id && c.allowed.has(i.id) && i.available !== false).slice(0, 6);
+      if (list.length) return { handled: true, draft: draft(raw, "menu_question", say(lang, `ده اللي عندنا في ${cat.name_ar || cat.name_en}:`, `Here's what we have in ${cat.name_en || cat.name_ar}:`), { show: list.map((i) => i.id) }) };
+    }
+  }
 
   if (ROOMS.test(norm) && !spans.length) {
     const rooms = (c.catalog.places ?? []).filter((p) => p.kind === "room" && p.active !== false);
@@ -175,7 +184,7 @@ export function runBot(text: string, c: BotCtx): BotResult {
     if (spans.length !== 1) return { handled: false, reason: "price_unclear" };
     const it = spans[0].item;
     if (it.available === false) return { handled: true, draft: draft(raw, "menu_question", say(lang, `${nm(lang, it)} خلصان دلوقتي.`, `${nm(lang, it)} is sold out right now.`), { sold_out: [it.id] }) };
-    return { handled: true, draft: draft(raw, "menu_question", say(lang, `${nm(lang, it)} بـ ${c.priceOf(it.id)} جنيه.`, `${nm(lang, it)} is ${c.priceOf(it.id)} EGP.`)) };
+    return { handled: true, draft: draft(raw, "menu_question", say(lang, `${nm(lang, it)} بـ ${c.priceOf(it.id)} جنيه.`, `${nm(lang, it)} is ${c.priceOf(it.id)} EGP.`), { show: [it.id] }) };
   }
 
   // An order: every word must be an item, a number or filler. Anything else ("no, make it three", "without sugar") goes to the model.
@@ -284,4 +293,25 @@ export function pickNudge(d: VoiceDraft, c: NudgeCtx): Nudge | null {
     return { kind: "event", event_id: ev.id, text: say(lang, `على فكرة، فيه "${title}" قريب. تقدر تحجز من صفحة الإيفنتات.`, `By the way, "${title}" is coming up. You can sign up on the Events page.`) };
   }
   return null;
+}
+
+/** Strips "ال" and a final ه/ة so "السخنه", "سخن" and "سخنة" compare equal. */
+const stem = (w: string) => normalizeSearch(w).replace(/^ال/, "").replace(/[هة]$/, "");
+
+/** The one category whose name's words best match the customer's words; none on a tie or no match. */
+export function matchCategory(words: string[], cats: Category[]): Category | null {
+  const said = words.map(stem).filter((w) => w.length >= 3);
+  let best: Category | null = null;
+  let bestScore = 0;
+  let tie = false;
+  for (const cat of cats) {
+    const names = `${cat.name_ar ?? ""} ${cat.name_en ?? ""}`.split(/\s+/).map(stem).filter((w) => w.length >= 3);
+    const score = names.filter((n) => said.some((w) => w.startsWith(n) || n.startsWith(w))).length;
+    if (score > bestScore) {
+      best = cat;
+      bestScore = score;
+      tie = false;
+    } else if (score && score === bestScore) tie = true;
+  }
+  return bestScore && !tie ? best : null;
 }
