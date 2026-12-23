@@ -553,6 +553,11 @@ export function Assistant({
             // What the call put in the cart shows here, ready for the customer's Confirm.
             setMsgs((x) => [...x, { id: uid(), who: "dots", text: t("as.callAdded"), added: lines }, { id: uid(), who: "dots", text: "", kind: "confirm" }]);
           }}
+          onBooking={(booking) => {
+            // The call's booking lands as the same card the chat uses; nothing is sent until the customer taps it.
+            const d: VoiceDraft = { transcript: "", language: lang === "en" ? "en" : "ar", intent: "rooms", reply: "", flag: "none", lines: [], unsure: [], sold_out: [], show: [], booking };
+            setMsgs((x) => [...x, { id: uid(), who: "dots", text: t("as.callBooking"), draft: d }]);
+          }}
           onPick={onPick}
           onReview={() => setOpen(true)}
           onUnavailable={() => setLive(false)}

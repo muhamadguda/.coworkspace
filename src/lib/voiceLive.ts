@@ -3,12 +3,14 @@
 // There is deliberately no tool that places an order: the customer taps Send on the review sheet.
 
 import type { MenuItem } from "./types.ts";
-import { validateDraft, type DraftLine, type MenuIndex } from "./voice.ts";
+import { validateDraft, type BookingDraft, type DraftLine, type MenuIndex } from "./voice.ts";
 
 export const LIVE_RULES = `LIVE CALL RULES:
-- This is a spoken call and you are Dot (دوت). Speak natural Egyptian Arabic (عامية مصرية: "إزيك"، "عايز إيه"، "تمام"، "حاضر") with an Egyptian accent, never formal Arabic (فصحى). If the customer speaks English, answer in English. Match how they talk. One or two short sentences per turn.
+- This is a spoken call and you are Dot (دوت), a young woman. Always speak of yourself in the feminine in Arabic ("أنا موجودة"، "فاهمة"، "حاضر، هجهزلك"، "أنا جاهزة"). Speak natural Egyptian Arabic (عامية مصرية: "إزيك"، "عايز إيه"، "تمام"، "حاضر") with an Egyptian accent, never formal Arabic (فصحى). If the customer speaks English, answer in English. Match how they talk. One or two short sentences per turn.
 - Never say أوضة or غرفة. Call a space "ورك سبيس", even when the customer says أوضة.
 - Use add_item for every item the customer wants, with the item number from MENU and choice codes. Use remove_item and set_qty for changes. Use get_cart before reading the order back.
+- To book a space, call propose_booking with the room number from ROOMS, the Cairo day and start time and how long, for what they said. It only fills a booking card; it books nothing.
+- Nothing is ordered or booked during the call. NEVER say an order or booking is sent, placed, confirmed or done. Say instead that it's ready on the card and they tap Send after the call, and the team confirms bookings.
 - When they seem done, read the order back from get_cart (items and total) and call open_review, then tell them to check it and tap Send.
 - If you are not sure which item they mean, ask one short question with at most 3 options. Never add an item you are unsure of.
 - At most one gentle suggestion in the whole call (something that goes with their order or an event this week), and never again after a no.
@@ -30,6 +32,19 @@ export const LIVE_TOOLS = [
       { name: "remove_item", description: "Remove an item from the cart.", parameters: { type: "OBJECT", properties: { item: { type: "INTEGER" } }, required: ["item"] } },
       { name: "set_qty", description: "Change how many of an item are in the cart.", parameters: { type: "OBJECT", properties: { item: { type: "INTEGER" }, qty: { type: "INTEGER" } }, required: ["item", "qty"] } },
       { name: "get_cart", description: "The cart as it stands, with this customer's prices and the total in EGP.", parameters: { type: "OBJECT", properties: {} } },
+      {
+        name: "propose_booking",
+        description: "Fill the booking card the customer checks and sends after the call. Books nothing.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            room: { type: "INTEGER", description: "Room number from ROOMS (R1 is 1)" },
+            day: { type: "STRING", description: "YYYY-MM-DD, Cairo" },
+            start: { type: "STRING", description: "HH:MM, 24-hour, Cairo" },
+            minutes: { type: "INTEGER" },
+          },
+        },
+      },
       { name: "open_review", description: "Show the customer the review sheet so they can check and tap Send. Does not place the order.", parameters: { type: "OBJECT", properties: {} } },
     ],
   },
@@ -89,6 +104,39 @@ export function runTool(name: string, args: Record<string, unknown>, cart: Draft
     default:
       return { cart, response: { ok: false, error: "unknown_tool" } };
   }
+}
+
+/**
+ * propose_booking: fills (or updates) the call's booking card from the room's R-number, the day, start and
+ * length. Unknown rooms and bad values are dropped; what's missing stays empty for the customer to pick.
+ * The reply tells the model, again, that nothing is booked.
+ */
+export function runBookingTool(args: Record<string, unknown>, prev: BookingDraft | null, roomIds: string[]): { booking: BookingDraft | null; response: Record<string, unknown> } {
+  const n = Number(args?.room);
+  const room = Number.isInteger(n) && n >= 1 ? (roomIds[n - 1] ?? null) : null;
+  const day = typeof args?.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.day) ? args.day : null;
+  const start = typeof args?.start === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(args.start) ? args.start : null;
+  const m = Number(args?.minutes);
+  const minutes = Number.isFinite(m) && m >= 30 && m <= 720 ? Math.round(m / 15) * 15 : null;
+  if (args?.room != null && !room) return { booking: prev, response: { ok: false, error: "unknown_room" } };
+  const booking: BookingDraft = {
+    place_id: room ?? prev?.place_id ?? null,
+    day: day ?? prev?.day ?? null,
+    start: start ?? prev?.start ?? null,
+    minutes: minutes ?? prev?.minutes ?? null,
+  };
+  if (!booking.place_id && !booking.day && !booking.start) return { booking: prev, response: { ok: false, error: "nothing_to_book" } };
+  const missing = [!booking.place_id && "room", !booking.day && "day", !booking.start && "start"].filter(Boolean);
+  return {
+    booking,
+    response: {
+      ok: true,
+      booked: false,
+      on_card: true,
+      missing,
+      say: "Not booked yet. Tell them it's ready on the booking card, they tap Send after the call, and the team confirms it.",
+    },
+  };
 }
 
 // ---- Audio: Gemini Live takes 16 kHz mono PCM16 in and sends 24 kHz PCM16 back, both base64. ----

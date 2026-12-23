@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bytesToBase64, indexFromNumbers, LIVE_TOOLS, pcm16Base64ToFloat, runTool, toPcm16 } from "./voiceLive.ts";
+import { bytesToBase64, indexFromNumbers, LIVE_RULES, LIVE_TOOLS, pcm16Base64ToFloat, runBookingTool, runTool, toPcm16 } from "./voiceLive.ts";
 import type { MenuItem } from "./types.ts";
 import type { DraftLine } from "./voice.ts";
 
@@ -79,4 +79,28 @@ test("live: audio is downsampled to 16 kHz PCM16 and decodes back", () => {
   assert.equal(back.length, 160);
   assert.ok(Math.abs(back[10] - 0.5) < 0.001);
   assert.equal(toPcm16(new Float32Array([-2]), 16000)[0], -0x8000, "clipped");
+});
+
+test("propose_booking fills the card, books nothing, and says so", () => {
+  const rooms = ["room-a", "room-b"];
+  const a = runBookingTool({ room: 2, day: "2026-12-24", start: "18:00", minutes: 120 }, null, rooms);
+  assert.deepEqual(a.booking, { place_id: "room-b", day: "2026-12-24", start: "18:00", minutes: 120 });
+  assert.equal(a.response.booked, false);
+  assert.equal(a.response.on_card, true);
+  // A later call changes only what it names.
+  const b = runBookingTool({ start: "19:30" }, a.booking, rooms);
+  assert.deepEqual(b.booking, { place_id: "room-b", day: "2026-12-24", start: "19:30", minutes: 120 });
+  // Unknown room and junk are refused; nothing at all is not a booking.
+  assert.equal(runBookingTool({ room: 9 }, a.booking, rooms).response.error, "unknown_room");
+  assert.equal(runBookingTool({ day: "tomorrow", start: "6pm" }, null, rooms).booking, null);
+  assert.deepEqual(runBookingTool({ room: 1 }, null, rooms).response.missing, ["day", "start"]);
+});
+
+test("live rules: female Dot, never claims a booking or order is done, no اوضة", () => {
+  assert.match(LIVE_RULES, /feminine/);
+  assert.match(LIVE_RULES, /NEVER say an order or booking is sent, placed, confirmed or done/);
+  assert.match(LIVE_RULES, /propose_booking/);
+  const names = LIVE_TOOLS[0].functionDeclarations.map((f) => f.name);
+  assert.ok(names.includes("propose_booking"));
+  assert.ok(!names.some((n) => /place|confirm|book_now|submit/.test(n)), "no tool places or confirms anything");
 });
