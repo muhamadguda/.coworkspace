@@ -156,3 +156,43 @@ test("chat booking: a card to check, and only the customer's tap sends the reque
     sql(`update settings set voice_enabled = false where id = 1`);
   }
 });
+
+test("chat order: phone and code are asked on the card, without leaving the chat", async ({ browser }) => {
+  const token = sql(`select qr_token from places where name_en = 'Table 2'`);
+  const phone = "010" + String(Date.now()).slice(-8);
+  const run = async (expectCode: boolean) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.addInitScript(() => {
+      localStorage.setItem("dot.lang", "en");
+      localStorage.setItem("dot.installed", "1");
+    });
+    await stubAssistant(page, "en");
+    await page.goto(`/menu?t=${token}`);
+    await page.locator("[data-assistant-bar]").click();
+    const chat = page.locator("[data-assistant-chat]");
+    await chat.getByRole("textbox").fill("two espressos and a water");
+    await chat.getByRole("textbox").press("Enter");
+    const card = chat.locator("[data-chat-confirm]");
+    await card.locator("[data-chat-confirm-phone]").fill(phone);
+    await card.locator("[data-chat-confirm-button]").click();
+    if (expectCode) {
+      // A number that already has an account needs its code, asked right on the card.
+      await expect(card.locator("[data-chat-confirm-code]")).toBeVisible();
+      await expect(chat).toBeVisible();
+      await page.screenshot({ path: `${SHOTS}/en-7-chat-code.png` });
+      await card.locator("[data-chat-confirm-code]").fill(sql(`select code from customers where phone = '${phone}'`));
+      await card.locator("[data-chat-confirm-button]").click();
+    }
+    await expect(chat.locator("[data-chat-placed]")).toBeVisible();
+    await page.close();
+  };
+  sql(`update settings set voice_enabled = true where id = 1`);
+  try {
+    await run(false);
+    await run(true);
+    await expect.poll(() => sql(`select count(*) from orders o join customers c on c.id = o.customer_id where c.phone = '${phone}'`)).toBe("2");
+  } finally {
+    sql(`update settings set voice_enabled = false where id = 1`);
+    sql(`update orders set status = 'rejected' where customer_id in (select id from customers where phone = '${phone}') and status = 'new'`);
+  }
+});
