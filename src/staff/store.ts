@@ -12,7 +12,7 @@ import type { Snapshot } from "@/lib/types";
 import { applyOp, type Op, type OpType } from "./reducer";
 import { reportError } from "@/lib/report";
 import { prefetchBillMenus, refreshMenuBook } from "./padMenuCache";
-import { SHIFT_FREE_OPS, shiftLockOwner } from "@/lib/till";
+import { HANDOFF_PAUSED_OPS, SHIFT_FREE_OPS, handoffPending, shiftLockOwner } from "@/lib/till";
 
 type QueuedOp = Op & { state: "pending" | "sent"; sentAt?: number };
 export type FailedOp = { op: Op; code: string; at: number };
@@ -272,6 +272,19 @@ export function dismissFailed(i: number) {
   set({ failed: state.failed.filter((_, idx) => idx !== i) });
 }
 
+/** Changes refused only because of a shift lock or a waiting handoff: they can be sent again once that's cleared. */
+export const RETRYABLE = ["shift_locked", "till_handoff_pending"];
+
+/** Send a refused change again, now (the server checks the lock at the change's time), if nothing blocks it now. */
+export function retryFailed(i: number): boolean {
+  const f = state.failed[i];
+  if (!f || !RETRYABLE.includes(f.code) || lockedOut(f.op.type)) return false;
+  const again: QueuedOp = { ...f.op, at: serverNow().toISOString(), by: state.base?.me.user_id, state: "pending" };
+  set({ failed: state.failed.filter((_, idx) => idx !== i), queue: [...state.queue, again] });
+  void flush();
+  return true;
+}
+
 // Entry point is staff_op10 (shift lock, shift tills, then staff_op9's security checks). Until its migration is
 // applied, fall back to staff_op9, then staff_op8. The older ones are closed once a newer one is in (42501), so a
 // page that fell back switches forward again.
@@ -306,17 +319,22 @@ export const serverNow = () => new Date(Date.now() + clockOffset);
 export const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16)));
 
 /** Someone else's shift is open: only they (or an owner) change things. Mirrors the server's lock. */
-export function lockedOut(type: OpType, at: Date = serverNow()) {
-  return !!state.view && !SHIFT_FREE_OPS.includes(type) && !!shiftLockOwner(state.view, at);
+export function lockedOut(type: OpType, at: Date = serverNow()): "shift_locked" | "till_handoff_pending" | null {
+  if (!state.view) return null;
+  if (!SHIFT_FREE_OPS.includes(type) && shiftLockOwner(state.view, at)) return "shift_locked";
+  // A handoff waits: selling stops until it's taken over. Mirrors staff_op10.
+  if (HANDOFF_PAUSED_OPS.includes(type) && handoffPending(state.view, at)) return "till_handoff_pending";
+  return null;
 }
 
 /** Queue an op (works offline). Returns the op id. */
 export function dispatch(type: OpType, payload: Record<string, unknown>): string {
   const op: QueuedOp = { id: uuid(), type, at: serverNow().toISOString(), payload, state: "pending", by: state.base?.me.user_id };
-  if (lockedOut(type)) {
-    // Not queued: it would only be refused. Shown like any refused change, with the reason.
+  const locked = lockedOut(type);
+  if (locked) {
+    // Not queued: it would only be refused. Kept with the reason, and can be sent again once the block is gone.
     const { state: _s, ...plain } = op;
-    set({ failed: [...state.failed, { op: plain, code: "shift_locked", at: Date.now() }] });
+    set({ failed: [...state.failed, { op: plain, code: locked, at: Date.now() }] });
     return op.id;
   }
   set({ queue: [...state.queue, op] });
@@ -326,7 +344,8 @@ export function dispatch(type: OpType, payload: Record<string, unknown>): string
 
 /** Send an op that must reach the server now (owner override). Throws on failure. */
 export async function dispatchOnline(type: OpType, payload: Record<string, unknown>, override?: { phone: string; password: string }) {
-  if (lockedOut(type)) throw new Error("shift_locked");
+  const locked = lockedOut(type);
+  if (locked) throw new Error(locked);
   if (state.queue.some((q) => q.state === "pending")) await flush();
   const op = { id: uuid(), type, at: serverNow().toISOString(), payload, override, by: state.base?.me.user_id };
   await sendOp(op);

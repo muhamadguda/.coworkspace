@@ -77,10 +77,30 @@ export function shiftLockOwner(s: Snapshot, at: Date | string = new Date()): str
 }
 
 /** Who may confirm a handoff: the person it was handed to, anyone when it went to the owner (but not the giver), and the owner. */
-export function canReceive(s: Snapshot, t: Till): boolean {
+export function canReceive(s: Snapshot, t: Till, at: Date | string = new Date()): boolean {
   if (s.me.role === "owner") return true;
-  if (t.handed_to) return t.handed_to === s.me.user_id;
-  return t.opened_by !== s.me.user_id;
+  if (t.opened_by === s.me.user_id) return false;
+  if (!t.handed_to || t.handed_to === s.me.user_id) return true;
+  return isTakeover(s, t, at);
+}
+
+/** Waited this long, a handoff meant for someone else may be taken over by anyone but the giver. Mirrors staff_till_op. */
+export const TAKEOVER_AFTER_MS = 30 * 60_000;
+
+/** I'm taking over a handoff that was meant for someone else (allowed once it has waited TAKEOVER_AFTER_MS). */
+export function isTakeover(s: Snapshot, t: Till, at: Date | string = new Date()): boolean {
+  if (s.me.role === "owner" || !t.handed_to || t.handed_to === s.me.user_id || t.opened_by === s.me.user_id || !t.closed_at) return false;
+  return ms(typeof at === "string" ? at : at.toISOString()) - ms(t.closed_at) >= TAKEOVER_AFTER_MS;
+}
+
+/** Changes that wait while a handoff isn't confirmed yet (owners aren't held). Mirrors staff_op10. */
+export const HANDOFF_PAUSED_OPS = ["checkout", "pay_debt", "cash_out", "staff_order", "sell_bundle", "start_session", "open_takeaway"];
+
+/** A handoff waits at `at` (a till closed and not taken over yet): non-owners can't sell. */
+export function handoffPending(s: Snapshot, at: Date | string = new Date()): boolean {
+  if (s.me.role === "owner") return false;
+  const x = typeof at === "string" ? ms(at) : at.getTime();
+  return tillsOf(s).some((t) => t.closed_at && ms(t.closed_at) <= x && (!t.received_at || ms(t.received_at) > x));
 }
 
 /** Counted items that differ between two counts (only items both counted). */
