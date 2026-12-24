@@ -7,7 +7,7 @@ import type { MenuItem, Till, TillCounts } from "@/lib/types";
 import { Button, Card, Field, Input, Pill, SectionTitle, Select, Sheet, Textarea, cx, useToast } from "@/components/ui";
 import { dispatch, uuid, serverNow } from "../store";
 import { useIsOwner, useNow, useSnap } from "../hooks";
-import { canReceive, cleanCounts, countDiffs, countItems, nameOf, openTill, shiftLockOwner, tillStats, waitingTill } from "@/lib/till";
+import { canReceive, cleanCounts, countDiffs, countItems, isTakeover, nameOf, openTill, shiftLockOwner, tillStats, waitingTill } from "@/lib/till";
 
 const toStrings = (c: TillCounts | null | undefined) => Object.fromEntries(Object.entries(c ?? {}).map(([k, v]) => [k, String(v)]));
 
@@ -70,9 +70,11 @@ export function ReceiveTillForm({ till, onDone }: { till: Till; onDone: () => vo
   const toast = useToast();
   const items = countItems(snap);
   const giver = nameOf(snap, till.opened_by);
+  // Taking over a handoff meant for someone else (it waited too long): a note for the owner is needed.
+  const [takeover] = useState(() => isTakeover(snap, till));
   const [cash, setCash] = useState(till.closing_cash != null ? String(till.closing_cash) : "");
   const [counts, setCounts] = useState<Record<string, string>>(() => toStrings(till.closing_counts));
-  const [withNote, setWithNote] = useState(false);
+  const [withNote, setWithNote] = useState(takeover);
   const [note, setNote] = useState("");
   const mine = cleanCounts(counts);
   const differs = validCash(cash) && (round2(Number(cash)) !== till.closing_cash || countDiffs(till.closing_counts, mine).length > 0);
@@ -86,6 +88,7 @@ export function ReceiveTillForm({ till, onDone }: { till: Till; onDone: () => vo
       <div className="grid gap-1">
         <h2 className="font-display text-2xl font-bold">{t("tl.receiveTitle", { name: giver })}</h2>
         <p className="text-sm text-muted">{t("tl.receiveHint")}</p>
+        {takeover ? <p className="text-sm font-semibold text-warn">{t("tl.takeoverHint", { name: nameOf(snap, till.handed_to) })}</p> : null}
       </div>
       {till.close_note ? <p className="text-sm border-s-4 border-line ps-2">{till.close_note}</p> : null}
       <Field label={t("tl.cash")} hint={t("tl.theyCounted", { n: money(till.closing_cash) })}>
@@ -117,11 +120,12 @@ export function TillBanner() {
   const { t } = useI18n();
   const snap = useSnap();
   const [open, setOpen] = useState(false);
+  const now = useNow(30000);
   const w = waitingTill(snap);
   if (!w) return null;
   const from = nameOf(snap, w.opened_by);
   const to = w.handed_to ? nameOf(snap, w.handed_to) : t("tl.owner");
-  const mine = canReceive(snap, w);
+  const mine = canReceive(snap, w, now);
   return (
     <div className={cx("flex flex-wrap items-center justify-between gap-2 border-2 rounded-[2px] px-3 py-2", mine ? "border-accent bg-surface" : "border-warn bg-warn-bg")}>
       <span className="font-semibold">{mine && w.handed_to === snap.me.user_id ? t("tl.forYou", { name: from }) : t("tl.waiting", { from, to })}</span>

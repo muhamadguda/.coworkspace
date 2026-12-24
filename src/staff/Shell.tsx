@@ -12,7 +12,7 @@ import { audioReady, keepAwake, unlockAudio } from "./alarm";
 import { carriedFloat, currentBusinessDay } from "./derive";
 import { canReceive, nameOf, openTill, tillsOf, waitingTill } from "@/lib/till";
 import { LockBanner, MyShiftLine, OpenTillForm, ReceiveTillForm, ShiftEndBanner, TillBanner } from "./components/TillSheets";
-import { clearLocal, dismissFailed, dispatch, getState, stopStore, useStaff } from "./store";
+import { RETRYABLE, clearLocal, dismissFailed, dispatch, getState, retryFailed, stopStore, useStaff } from "./store";
 import { useIsOwner, useNow, useSnap } from "./hooks";
 import { Board, type StartPreset } from "./views/Board";
 import { OrdersView } from "./views/Orders";
@@ -191,6 +191,7 @@ function ShiftGate({ onStarted }: { onStarted: () => void }) {
   const isOwner = snap.me.role === "owner";
   const open = openTill(snap);
   const waiting = waitingTill(snap);
+  const now = useNow(30000);
   const last = tillsOf(snap).filter((x) => x.closed_at).sort((a, b) => b.closed_at!.localeCompare(a.closed_at!))[0];
   const suggested = last?.received_cash ?? last?.closing_cash ?? snap.last_cash_day?.closing_counted ?? (snap.cash_day ? carriedFloat(snap, snap.cash_day.business_day) : null);
 
@@ -211,7 +212,7 @@ function ShiftGate({ onStarted }: { onStarted: () => void }) {
           </div>
         </div>
         <MyShiftLine />
-        {waiting && canReceive(snap, waiting) ? (
+        {waiting && canReceive(snap, waiting, now) ? (
           <>
             <ReceiveTillForm till={waiting} onDone={start} />
             {isOwner ? <Button variant="ghost" onClick={start}>{t("tl.skip")}</Button> : null}
@@ -263,6 +264,7 @@ function SyncPill() {
 
 function FailedOps() {
   const { t } = useI18n();
+  const toast = useToast();
   const errText = useErrorText();
   const failed = useStaff((s) => s.failed);
   if (!failed.length) return null;
@@ -273,7 +275,12 @@ function FailedOps() {
           <span className="text-sm font-semibold text-busy">
             {t("s.syncFailed")}: {errText(f.code)} <span className="num text-xs opacity-70">({f.op.type})</span>
           </span>
-          <Button size="sm" onClick={() => dismissFailed(i)}>{t("s.dismiss")}</Button>
+          <span className="flex gap-2">
+            {RETRYABLE.includes(f.code) ? (
+              <Button size="sm" variant="accent" onClick={() => { if (!retryFailed(i)) toast(errText(f.code)); }}>{t("s.retry")}</Button>
+            ) : null}
+            <Button size="sm" onClick={() => dismissFailed(i)}>{t("s.dismiss")}</Button>
+          </span>
         </div>
       ))}
     </div>

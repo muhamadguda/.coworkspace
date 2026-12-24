@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canReceive, cleanCounts, countDiffs, tillDayAt, tillStats } from "./till.ts";
+import { canReceive, cleanCounts, countDiffs, handoffPending, isTakeover, tillDayAt, tillStats } from "./till.ts";
 import type { Snapshot, Till } from "./types.ts";
 
 const till = (x: Partial<Till>): Till => ({
@@ -69,4 +69,20 @@ test("someone else's open shift locks me out; the owner and the person on shift 
   const next = till({ id: "t2", opened_by: "simba", opened_at: "2026-12-22T20:10:00Z" });
   assert.equal(shiftLockOwner(snap({ tills: [handed, next], me: { user_id: "nour", role: "staff" } } as never), "2026-12-22T19:00:00Z"), null);
   assert.equal(shiftLockOwner(snap({ tills: [handed, next], me: { user_id: "nour", role: "staff" } } as never), "2026-12-22T21:00:00Z"), "simba");
+});
+
+test("a handoff left waiting can be taken over after 30 minutes, by anyone but the giver", () => {
+  const w = till({ opened_by: "nour", closed_at: "2026-12-24T05:03:00Z", handed_to: "zaky" });
+  const simba = snap({});
+  assert.equal(canReceive(simba, w, "2026-12-24T05:20:00Z"), false);
+  assert.equal(canReceive(simba, w, "2026-12-24T05:33:00Z"), true);
+  assert.equal(isTakeover(simba, w, "2026-12-24T05:33:00Z"), true);
+  assert.equal(canReceive(snap({ me: { user_id: "nour", role: "staff" } as Snapshot["me"] }), w, "2026-12-24T09:00:00Z"), false);
+});
+
+test("selling pauses while a handoff waits, not for owners", () => {
+  const w = till({ opened_by: "nour", closed_at: "2026-12-24T05:03:00Z", handed_to: "zaky" });
+  assert.equal(handoffPending(snap({ tills: [w] }), "2026-12-24T17:40:00Z"), true);
+  assert.equal(handoffPending(snap({ tills: [{ ...w, received_at: "2026-12-24T17:00:00Z" }] }), "2026-12-24T17:40:00Z"), false);
+  assert.equal(handoffPending(snap({ tills: [w], me: { user_id: "o", role: "owner" } as Snapshot["me"] }), "2026-12-24T17:40:00Z"), false);
 });

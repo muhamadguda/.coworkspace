@@ -2089,3 +2089,37 @@ begin
   delete from cash_days where business_day in (d, d + 1);
   raise notice 'till day tests: all passed';
 end $tillday$;
+
+-- A handoff left waiting: after 30 minutes anyone but the giver may take it over, with a note.
+do $takeover$
+declare owner uuid; a uuid; b uuid; c uuid; t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid(); ok boolean;
+begin
+  perform set_config('role', 'postgres', true);
+  delete from tills;
+  select user_id into owner from staff_profiles where role = 'owner' and active limit 1;
+  a := public.create_auth_user('01000000091', 'aaaa-pass-123');
+  b := public.create_auth_user('01000000092', 'bbbb-pass-123');
+  c := public.create_auth_user('01000000093', 'cccc-pass-123');
+  insert into staff_profiles (user_id, phone, name, role) values (a, '01000000091', 'Giver', 'staff'), (b, '01000000092', 'Named', 'staff'), (c, '01000000093', 'Other', 'staff');
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '3 hours', 'type', 'till_open', 'payload', jsonb_build_object('id', t1, 'cash', 50)));
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '2 hours', 'type', 'till_handoff', 'payload', jsonb_build_object('till_id', t1, 'cash', 50, 'to', b)));
+  perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '110 minutes', 'type', 'till_receive', 'payload', jsonb_build_object('id', t2, 'from_till', t1, 'cash', 50)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'not_your_handoff'; end;
+  assert ok, 'within 30 minutes only the person named takes over';
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'till_receive', 'payload', jsonb_build_object('id', t2, 'from_till', t1, 'cash', 50)));
+    ok := false;
+  exception when others then ok := sqlerrm = 'takeover_note_needed'; end;
+  assert ok, 'taking over for someone else needs a note';
+  perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'till_receive', 'payload', jsonb_build_object('id', t2, 'from_till', t1, 'cash', 50, 'note', 'Named never came')));
+  perform set_config('role', 'postgres', true);
+  assert (select received_by = c and receive_note = 'Named never came' from tills where id = t1), 'after 30 minutes someone else takes it over, with the note kept';
+  assert (select opened_by = c and closed_at is null from tills where id = t2), 'and the next till is theirs';
+  delete from tills;
+  raise notice 'handoff takeover tests: all passed';
+end $takeover$;
