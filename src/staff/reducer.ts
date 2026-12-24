@@ -1,7 +1,7 @@
 // Optimistic local application of counter operations. Mirrors staff_op() on the server
 // closely enough for the UI to keep working offline. Every case is idempotent: applying
 // an op whose effect is already in the snapshot changes nothing.
-import { billTotals, businessDayAt, round2 } from "@/lib/billing";
+import { billTotals, businessDay as clockDayOf, businessDayAt, round2 } from "@/lib/billing";
 import { rateFor } from "@/lib/pricing";
 import type { Bill, ChosenOption, MenuItem, Order, OrderItem, Snapshot } from "@/lib/types";
 import { takeawayPhone } from "@/lib/takeaway";
@@ -148,7 +148,7 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
       const prev = op.type === "till_receive" ? tills.find((t) => t.id === p.from_till) : undefined;
       if (op.type === "till_receive" && (!prev || !prev.closed_at || prev.received_at)) return s;
       const lastDay = tills.map((t) => t.business_day).sort().at(-1);
-      const clockDay = businessDayAt(at, rollover, [s.cash_day, s.last_cash_day]);
+      const clockDay = clockDayOf(at, rollover);
       const day = lastDay && lastDay > clockDay ? lastDay : clockDay;
       const cash = round2(Number(p.cash) || 0);
       const counts = (p.counts ?? {}) as Record<string, number>;

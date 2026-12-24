@@ -97,8 +97,9 @@ export function DayView() {
           <Field label={t("common.noteOptional")}>
             <Textarea id="close-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={300} />
           </Field>
+          {hasTill ? <p className="text-sm text-muted">{t("err.till_open_close_first")}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button variant="danger" disabled={counted === "" || !cd} onClick={() => { dispatch("close_day", { business_day: day, counted: round2(Number(counted)), note: note.trim() }); printDayReport(snap, day, lang, t, round2(Number(counted))); toast(t("d.closed")); }}>
+            <Button variant="danger" disabled={counted === "" || !cd || hasTill} onClick={() => { dispatch("close_day", { business_day: day, counted: round2(Number(counted)), note: note.trim() }); printDayReport(snap, day, lang, t, round2(Number(counted))); toast(t("d.closed")); }}>
               {t("d.close")}
             </Button>
             <Button onClick={() => printDayReport(snap, day, lang, t, counted !== "" ? round2(Number(counted)) : undefined)}>{t("d.printReport")}</Button>

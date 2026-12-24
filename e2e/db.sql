@@ -1736,7 +1736,7 @@ begin
 
   -- A till from yesterday: everything until its handoff is yesterday's, then the day turns.
   perform set_config('role', 'postgres', true);
-  update tills set business_day = d - 1 where id = t2;
+  update tills set business_day = d - 1 where id in (t1, t2);
   insert into cash_days (business_day, opening_float, opened_at) values (d - 1, 85, now() - interval '3 hours') on conflict (business_day) do update set closed_at = null;
   delete from cash_days where business_day = d;
   assert business_day(now() - interval '16 minutes') = d - 1, 'still yesterday inside yesterday''s till';
@@ -2064,3 +2064,28 @@ begin
 end $lock$;
 
 rollback;
+
+-- Till days: an early-closed day doesn't push the next till a day ahead, and the day can't be closed mid-till.
+do $tillday$
+declare owner uuid; t1 uuid := gen_random_uuid(); d date := clock_day(now() - interval '1 hour'); r jsonb; ok boolean;
+begin
+  perform set_config('role', 'postgres', true);
+  delete from tills;
+  select user_id into owner from staff_profiles where role = 'owner' and active limit 1;
+  insert into cash_days (business_day, opening_float, opened_at, closed_at) values (d, 0, now() - interval '3 hours', now() - interval '2 hours')
+    on conflict (business_day) do update set closed_at = now() - interval '2 hours';
+  assert business_day_by_clock(now() - interval '1 hour') = d + 1, 'without a till, an early close still moves the clock on';
+  perform set_config('request.jwt.claims', json_build_object('sub', owner, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+  r := staff_op10(jsonb_build_object('id', gen_random_uuid(), 'at', now() - interval '1 hour', 'type', 'till_open', 'payload', jsonb_build_object('id', t1, 'cash', 50)));
+  assert (r->>'business_day')::date = d, 'a till opened after an early close keeps the day it starts on';
+  begin
+    perform staff_op10(jsonb_build_object('id', gen_random_uuid(), 'type', 'close_day', 'payload', jsonb_build_object('business_day', d, 'counted', 50, 'note', '')));
+    ok := false;
+  exception when others then ok := sqlerrm = 'till_open_close_first'; end;
+  assert ok, 'the day can''t be closed while a till is open';
+  perform set_config('role', 'postgres', true);
+  delete from tills;
+  delete from cash_days where business_day in (d, d + 1);
+  raise notice 'till day tests: all passed';
+end $tillday$;

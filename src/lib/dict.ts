@@ -1436,6 +1436,7 @@ export const dict = {
   "err.till_already_open": ["في درج مفتوح بالفعل.", "A till is already open."],
   "err.till_already_received": ["الدرج ده اتسلم بالفعل.", "That till was already taken over."],
   "err.till_already_closed": ["الدرج ده اتقفل بالفعل.", "That till is already closed."],
+  "err.till_open_close_first": ["قفل الدرج وسلّمه الأول، وبعدين اقفل اليوم.", "Close and hand off the till first, then close the day."],
   "err.till_not_found": ["الدرج مش موجود.", "Till not found."],
   "err.not_your_handoff": ["التسليم ده مش ليك.", "That handoff isn't to you."],
   "err.not_your_till": ["الدرج ده مش معاك.", "That till isn't yours."],
